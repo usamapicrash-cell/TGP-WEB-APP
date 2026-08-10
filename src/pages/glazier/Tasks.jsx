@@ -5,7 +5,7 @@ import { Spinner } from 'react-bootstrap';
 import { useNavigate } from 'react-router-dom';
 
 const GlazierTasks = () => {
-    const navigate = useNavigate(); // Add this
+    const navigate = useNavigate();
     const [jobs, setJobs] = useState([]);
     const [loading, setLoading] = useState(true);
 
@@ -55,7 +55,19 @@ const GlazierTasks = () => {
 
             {jobs.length > 0 ? (
                 jobs.map((job) => (
-                    <div key={job.id} className="card border-0 shadow-sm mb-3" style={{ borderRadius: '20px', backgroundColor: '#ffffff' }}>
+                    <div 
+                        key={job.id} 
+                        className="card border-0 shadow-sm mb-3" 
+                        style={{ 
+                            borderRadius: '20px', 
+                            backgroundColor: '#ffffff',
+                            cursor: 'pointer',
+                            transition: 'transform 0.2s, box-shadow 0.2s'
+                        }}
+                        onClick={() => navigate(`/glazier/job-details/${job.id}`)}
+                        onMouseOver={(e) => e.currentTarget.style.transform = 'translateY(-2px)'}
+                        onMouseOut={(e) => e.currentTarget.style.transform = 'translateY(0)'}
+                    >
                         <div className="card-body p-4">
                             {/* Header Section */}
                             <div className="d-flex justify-content-between align-items-start mb-3">
@@ -65,10 +77,22 @@ const GlazierTasks = () => {
                                         <i className="bi bi-hash fs-5"></i>
                                     </div>
                                     <div className="ms-3">
-                                        {/*<span className="text-uppercase fw-bold text-muted" style={{ fontSize: '0.65rem', letterSpacing: '1px' }}>Job ID</span>*/}
-                                        <h6 className="fw-bold m-0" style={{ color: '#2d3436' }}>{job.job_number || `JB-${job.id}`}</h6>
+                                        <div className="d-flex align-items-center gap-2 mb-1">
+                                            <span className="text-uppercase fw-bold text-muted m-0" style={{ fontSize: '0.65rem', letterSpacing: '1px' }}>
+                                                ID
+                                            </span>
+                                            {/* Job vs Lead Badge */}
+                                            <span className={`badge rounded-pill ${job.job_number ? 'bg-primary' : 'bg-warning text-dark'}`} style={{ fontSize: '0.6rem' }}>
+                                                {job.job_number ? 'JOB' : 'LEAD'}
+                                            </span>
+                                        </div>
+                                        <h6 className="fw-bold m-0" style={{ color: '#2d3436' }}>
+                                            {job.job_number ? job.job_number.replace(/^JB-?/, '') : job.lead?.order_no?.replace(/^JB-?/, '')}
+                                        </h6>
                                     </div>
                                 </div>
+                                
+                                {/* Status Badge */}
                                 <span className="badge rounded-pill px-3 py-2" 
                                       style={{ 
                                           backgroundColor: job.work_status === 'completed' ? '#e8f5e9' : '#e3f2fd', 
@@ -116,7 +140,7 @@ const GlazierTasks = () => {
                                         </span>
                                     </div>
                                 </div>
-                                <div className="text-primary cursor-pointer d-flex align-items-center gap-1" onClick={() => navigate(`/glazier/job-details/${job.id}`)}>
+                                <div className="text-primary cursor-pointer d-flex align-items-center gap-1">
                                     <span className="fw-bold" style={{ fontSize: '0.7rem' }}>VIEW DETAILS</span>
                                     <i className="bi bi-chevron-right small"></i>
                                 </div>

@@ -344,8 +344,8 @@ const CreatePOModal = ({ show, onClose, lead, leadId, onSuccess, editingPO }) =>
                         </div>
 
                         {/* Site Sketch Section */}
-                        <h6 className="fw-bold mb-3" style={{ fontSize: '0.75rem', letterSpacing: '1px', color: '#2b3a67' }}>SITE SKETCH MODE</h6>
-                        <div className="border rounded-3 overflow-hidden bg-white shadow-sm mb-2">
+                        <h6 className="fw-bold mb-3 d-none" style={{ fontSize: '0.75rem', letterSpacing: '1px', color: '#2b3a67' }}>SITE SKETCH MODE</h6>
+                        <div className="border rounded-3 overflow-hidden bg-white shadow-sm mb-2 d-none">
                             <div className="d-flex flex-wrap align-items-center justify-content-between p-2 border-bottom bg-light gap-2">
                                 <div className="d-flex align-items-center gap-2 gap-sm-3">
                                     <div className="d-flex align-items-center gap-2">
@@ -451,7 +451,7 @@ const CreatePOModal = ({ show, onClose, lead, leadId, onSuccess, editingPO }) =>
                                         ></textarea>
                                         <div className="p-2 border-top bg-light text-muted smaller">
                                             <i className="bi bi-paperclip me-1"></i> 
-                                            Purchase Order PDF and sketches will be automatically attached.
+                                            Purchase Order attachments will be automatically attached.
                                         </div>
                                     </div>
                                 </div>

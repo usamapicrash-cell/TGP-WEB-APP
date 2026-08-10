@@ -22,6 +22,8 @@ import WorkOrder from './pages/admin/WorkOrder';
 import AdminPurchaseOrder from './pages/admin/PurchaseOrder';
 import AdminCalendar from './pages/admin/Calendar';
 import Messages from './pages/admin/Messages';
+import Dialer from './pages/admin/Dialer';
+import AdminReports from './pages/admin/Reports';
 
 // --- New Admin Pages ---
 import AdminGlaziers from './pages/admin/Glaziers'; // New
@@ -101,8 +103,16 @@ function App() {
             <Route path="leads" element={
               <PageTitle title="Leads"><AdminLeads /></PageTitle>
             } />
-            <Route path="work-order" element={
+
+            <Route path="leads/:id" element={
+              <PageTitle title="Lead Details"><AdminLeads /></PageTitle>
+            } />
+            <Route path="work-orders" element={
               <PageTitle title="Work Orders"><WorkOrder /></PageTitle>
+            } />
+
+            <Route path="work-orders/:id" element={
+                <PageTitle title="Work Order Details"><WorkOrder /></PageTitle>
             } />
             <Route path="purchase-order" element={
               <PageTitle title="Purchase Orders"><AdminPurchaseOrder /></PageTitle>
@@ -126,6 +136,12 @@ function App() {
             } />
              <Route path="messages" element={
               <PageTitle title="Messages"><Messages /></PageTitle>
+            } />
+            <Route path="dialer" element={
+              <PageTitle title="Dialer"><Dialer /></PageTitle>
+            } />
+            <Route path="reports" element={
+              <PageTitle title="Reports"><AdminReports /></PageTitle>
             } />
           </Route>
         </Route>

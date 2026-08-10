@@ -1,13 +1,18 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
 import api from '../../api/axios';
 import WorkOrderDetailView from './workorder/WorkOrderDetailView';
 
 const WorkOrder = () => {
+    const { id: jobIdFromUrl } = useParams();
+    const navigate = useNavigate();
+
     const [jobs, setJobs] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [detailLoading, setDetailLoading] = useState(false);
     const [selectedOrder, setSelectedOrder] = useState(null);
 
-    // --- Fetch Jobs from API ---
+    // --- Fetch Jobs List ---
     const fetchJobs = useCallback(async () => {
         try {
             setLoading(true);
@@ -20,9 +25,41 @@ const WorkOrder = () => {
         }
     }, []);
 
+    // --- Fetch Single Job Detail on Refresh ---
+    const fetchJobDetail = useCallback(async (id) => {
+        try {
+            setDetailLoading(true);
+            const response = await api.get(`/jobs/${id}`);
+            setSelectedOrder(response.data.job || response.data);
+        } catch (err) {
+            console.error("Error fetching job detail:", err);
+            navigate('/admin/work-orders', { replace: true });
+        } finally {
+            setDetailLoading(false);
+        }
+    }, [navigate]);
+
+    // Handle URL param changes (Supports refresh & direct link)
     useEffect(() => {
-        fetchJobs();
-    }, [fetchJobs]);
+        if (jobIdFromUrl) {
+            fetchJobDetail(jobIdFromUrl);
+        } else {
+            setSelectedOrder(null);
+            fetchJobs();
+        }
+    }, [jobIdFromUrl, fetchJobs, fetchJobDetail]);
+
+    // Single Work Order select handler
+    const handleSelectOrder = (job) => {
+        setSelectedOrder(job);
+        navigate(`/admin/work-orders/${job.id}`);
+    };
+
+    // Back to List handler
+    const handleBackToList = () => {
+        setSelectedOrder(null);
+        navigate('/admin/work-orders');
+    };
 
     // Helper to determine step status from checklist_data
     const getStepStatus = (checklist, categoryName) => {
@@ -59,8 +96,12 @@ const WorkOrder = () => {
         </div>
     );
 
+    if (detailLoading) {
+        return <div className="p-5 text-center"><div className="spinner-border text-primary" role="status"></div></div>;
+    }
+
     if (selectedOrder) {
-        return <WorkOrderDetailView order={selectedOrder} onBack={() => setSelectedOrder(null)} />;
+        return <WorkOrderDetailView order={selectedOrder} onBack={handleBackToList} />;
     }
 
     return (
@@ -222,7 +263,7 @@ const WorkOrder = () => {
                         ];
 
                         return (
-                            <div key={job.id} className="card border-0 shadow-sm p-3 p-md-3.5" style={{ borderRadius: '10px' }}>
+                            <div key={job.id} className="card border-0 shadow-sm p-3 p-md-3.5 mb-2" style={{ borderRadius: '10px' }}>
                                 
                                 {/* Top Header Info */}
                                 <div className="d-flex flex-row justify-content-between align-items-start gap-2 mb-2">
@@ -299,7 +340,7 @@ const WorkOrder = () => {
                                     <div className="w-100 w-sm-auto pt-1 pt-sm-0">
                                         <button 
                                             className="btn btn-primary btn-view-details px-3 text-nowrap d-inline-flex align-items-center justify-content-center shadow-sm w-100"
-                                            onClick={() => setSelectedOrder(job)}
+                                            onClick={() => handleSelectOrder(job)}
                                         >
                                             View Details
                                         </button>

@@ -12,7 +12,7 @@ const AdminLayout = () => {
 
     const [showNotifications, setShowNotifications] = useState(false);
     const [notifications, setNotifications] = useState([]);
-    const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false); // Mobile sidebar state
+    const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
 
     // 1. Fetch Notifications from API
     const fetchNotifications = async () => {
@@ -27,7 +27,7 @@ const AdminLayout = () => {
     // 2. Initial load and Polling
     useEffect(() => {
         fetchNotifications();
-        const interval = setInterval(fetchNotifications, 30000); // Check every 30 seconds
+        const interval = setInterval(fetchNotifications, 30000);
         return () => clearInterval(interval);
     }, []);
 
@@ -44,7 +44,6 @@ const AdminLayout = () => {
             }
         }
         
-        // Navigation logic based on type
         if (n.type === 'lead' || n.type === 'web_lead') navigate('/admin/leads');
         if (n.type === 'appointment') navigate('/admin/appointments');
         setShowNotifications(false);
@@ -74,27 +73,49 @@ const AdminLayout = () => {
     const navItems = [
         { label: 'DASHBOARD', icon: 'grid', path: '/admin/dashboard' },
         { label: 'LEADS & QUOTES', icon: 'file-earmark-text', path: '/admin/leads' },
-        { label: 'WORK ORDERS', icon: 'briefcase', path: '/admin/work-order' },
+        { label: 'WORK ORDERS', icon: 'briefcase', path: '/admin/work-orders' },
         { label: 'CALENDAR', icon: 'calendar3', path: '/admin/calendar' },
         { label: 'GLAZIERS CHAT', icon: 'chat-dots', path: '/admin/messages' },
         { label: 'PURCHASE ORDER', icon: 'cart-check', path: '/admin/purchase-order' },
         { label: 'GLAZIERS', icon: 'person-badge', path: '/admin/glaziers' },
         { label: 'SUPPLIERS', icon: 'truck', path: '/admin/suppliers' },
         { label: 'PROFILE', icon: 'person-circle', path: '/admin/profile' },
+        { label: 'DIALER', icon: 'telephone', path: '/admin/dialer' },
     ];
 
-    const currentNavItem = navItems.find(item => item.path === location.pathname);
-    const pageTitle = currentNavItem ? currentNavItem.label : 'DASHBOARD';
+    // Helper function for accurate active route matching
+    const checkIsActive = (itemPath) => {
+        const currentPath = location.pathname;
+        if (currentPath === itemPath) return true;
+        
+        // Match child routes (e.g., /admin/work-orders/105 -> active under /admin/work-orders)
+        if (itemPath !== '/admin/dashboard' && currentPath.startsWith(`${itemPath}/`)) {
+            return true;
+        }
+        return false;
+    };
+
+    const getFallbackTitle = () => {
+        // Get the last path segment (e.g., 'reports' from '/admin/reports' or '105' from '/admin/work-orders/105')
+        const pathSegments = location.pathname.split('/').filter(Boolean);
+        const lastSegment = pathSegments[pathSegments.length - 1];
+
+        if (!lastSegment || lastSegment === 'admin') return 'DASHBOARD';
+
+        // Convert hyphenated or camelCase words to spaced uppercase text (e.g., "work-orders" -> "WORK ORDERS")
+        return lastSegment.replace(/-/g, ' ').toUpperCase();
+    };
+
+    const currentNavItem = navItems.find(item => checkIsActive(item.path));
+    const pageTitle = currentNavItem ? currentNavItem.label : getFallbackTitle();
     const unreadCount = notifications.filter(n => !n.read).length;
 
-    // Dropdowns aur mobile sidebar close karne ki handling
     useEffect(() => {
         const closeDropdown = () => setShowNotifications(false);
         if (showNotifications) window.addEventListener('click', closeDropdown);
         return () => window.removeEventListener('click', closeDropdown);
     }, [showNotifications]);
 
-    // Route change hone par mobile sidebar auto-close karna
     useEffect(() => {
         setIsMobileSidebarOpen(false);
     }, [location.pathname]);
@@ -102,7 +123,7 @@ const AdminLayout = () => {
     return (
         <div className="d-flex" style={{ backgroundColor: '#f8f9fa', minHeight: '100vh' }}>
             
-            {/* --- MOBILE OVERLAY BACKDROP --- */}
+            {/* MOBILE OVERLAY BACKDROP */}
             {isMobileSidebarOpen && (
                 <div 
                     className="mobile-backdrop d-md-none"
@@ -110,11 +131,10 @@ const AdminLayout = () => {
                 />
             )}
 
-            {/* --- SIDEBAR (Desktop Fixed + Mobile Offcanvas) --- */}
+            {/* SIDEBAR */}
             <nav className={`admin-sidebar bg-white shadow-sm d-flex flex-column ${isMobileSidebarOpen ? 'mobile-open' : ''}`}>
                 <div className="p-3 border-bottom d-flex justify-content-between align-items-center">
                     <h5 className="fw-bold mb-0" style={{ color: '#34497e' }}>The Glass People</h5>
-                    {/* Mobile Close Button */}
                     <button 
                         className="btn btn-sm d-md-none text-muted p-0" 
                         onClick={() => setIsMobileSidebarOpen(false)}
@@ -125,12 +145,12 @@ const AdminLayout = () => {
 
                 <div className="flex-grow-1 px-3 mt-3 overflow-auto">
                     {navItems.map((item) => {
-                        const isActive = location.pathname === item.path;
+                        const isActive = checkIsActive(item.path);
                         return (
                             <Link 
                                 key={item.path} 
                                 to={item.path} 
-                                className={`nav-link mb-0 d-flex align-items-center rounded ${isActive ? 'active' : ''}`}
+                                className={`nav-link mb-1 d-flex align-items-center rounded ${isActive ? 'active' : ''}`}
                                 style={{
                                     padding: '12px 15px', 
                                     fontSize: '0.8rem', 
@@ -162,12 +182,10 @@ const AdminLayout = () => {
                 </div>
             </nav>
 
-            {/* --- MAIN CONTENT AREA --- */}
+            {/* MAIN CONTENT AREA */}
             <main className="admin-main-wrapper flex-grow-1">
                 <header className="d-flex justify-content-between align-items-center border-bottom shadow-sm bg-white" style={{ padding: '10px 15px', position: 'sticky', top: 0, zIndex: 999 }}>
-                    
                     <div className="d-flex align-items-center gap-2">
-                        {/* Mobile Sidebar Toggle Button */}
                         <button 
                             className="btn btn-light d-md-none border-0 p-1 px-2" 
                             onClick={() => setIsMobileSidebarOpen(true)}
@@ -188,7 +206,7 @@ const AdminLayout = () => {
                                 )}
                             </div>
 
-                            {/* Notification Dropdown Container */}
+                            {/* Notification Dropdown */}
                             {showNotifications && (
                                 <div className="position-absolute end-0 mt-2 shadow-lg border rounded bg-white overflow-hidden notification-dropdown" style={{ width: '300px', zIndex: 1100, top: '100%' }}>
                                     <div className="p-3 border-bottom d-flex justify-content-between align-items-center bg-light">
@@ -237,7 +255,7 @@ const AdminLayout = () => {
                 </div>
             </main>
 
-            {/* --- RESPONSIVE CSS STYLES --- */}
+            {/* STYLES */}
             <style>{`
                 .admin-sidebar {
                     width: 260px;
@@ -265,7 +283,6 @@ const AdminLayout = () => {
                     z-index: 1030;
                 }
 
-                /* Mobile View Tweaks */
                 @media (max-width: 767.98px) {
                     .admin-sidebar {
                         transform: translateX(-100%);

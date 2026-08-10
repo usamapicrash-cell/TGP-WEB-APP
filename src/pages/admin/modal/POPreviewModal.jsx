@@ -87,7 +87,7 @@ const POPreviewModal = ({ show, onClose, poData }) => {
                             {/* Sketches Preview (If any) */}
                             {poData.drawing_data && poData.drawing_data.length > 0 && (
                                 <div className="mt-4">
-                                    <label className="text-muted fw-bold smaller mb-2">SKETCHES</label>
+                                    <label className="text-muted fw-bold smaller mb-2">ATTACHMENTS</label>
                                     <div className="d-flex gap-2">
                                         {poData.drawing_data.map((path, i) => (
                                             <img 

@@ -3,14 +3,16 @@ import api from '../../../api/axios';
 import { notify } from '../../../utils/notifier';
 import CreateGlazierModal from '../modal/CreateGlazierModal';
 import ConvertToJobModal from '../modal/ConvertToJobModal';
+import EditLeadModal from '../modal/EditLeadModal';
 
 // Tabs
 import DetailsTab from './tab/DetailsTab';
 import QuoteTab from './tab/QuoteTab';
 import MediaTab from '../workorder/tab/MediaTab';
+import DrawingTab from '../workorder/tab/DrawingTab';
 import PaymentsTab from '../workorder/tab/PaymentsTab';
 import POTab from '../workorder/tab/POTab';
-import Schedule from './tab/Schedule';
+import SiteVisits from '../workorder/tab/SiteVisitsTab';
 import ActivityTab from '../workorder/tab/ActivityTab';
 import History from './tab/History';
 import ChatTab from '../workorder/tab/ChatTab';
@@ -27,13 +29,23 @@ const LeadDetailView = ({ lead, onBack, onJobCreated }) => {
     
     const [showModal, setShowModal] = useState(false);
     const [showJobModal, setShowJobModal] = useState(false);
+    const [showEditModal, setShowEditModal] = useState(false);
 
-    const tabs = ['Details', 'Quote', 'Chat', 'Media', 'POs', 'Payments', 'Schedule', 'Internal Notes', 'History'];
+    const tabs = ['Details', 'Quote', 'Chat', 'Media', 'Drawing', 'POs', 'Payments', 'SiteVisits', 'Internal Notes', 'History'];
 
     useEffect(() => {
         setCurrentLead(lead);
         setAssignedId(lead.gjob?.glazier_id || '');
     }, [lead]);
+
+    const fetchLeadDetail = async () => {
+        try {
+            const res = await api.get(`/leads/${currentLead.id}`);
+            setCurrentLead(res.data);
+        } catch (err) {
+            console.error("Error refreshing lead", err);
+        }
+    };
 
     const fetchGlaziers = () => {
         api.get('/users?role=glazier')
@@ -76,10 +88,16 @@ const LeadDetailView = ({ lead, onBack, onJobCreated }) => {
         if (!currentLead) return null;
 
         const contractValue = currentLead.value || 0;
+        // orderId is derived from the lead's job (gjob) — Drawing/Media tabs
+        // save into /jobs/:id/media, which only exists once the lead has
+        // been converted to a job. If not converted yet, orderId is
+        // undefined and those tabs disable their save actions accordingly.
         const props = { 
             leadId: currentLead.id, 
             lead: currentLead, 
-            leadValue: contractValue 
+            leadValue: contractValue,
+            orderId: currentLead.gjob?.id,
+            onUpdate: () => setCurrentLead(prev => ({ ...prev }))
         };
 
         switch (activeTab) {
@@ -87,9 +105,10 @@ const LeadDetailView = ({ lead, onBack, onJobCreated }) => {
             case 'Quote': return <QuoteTab {...props} />;
             case 'Chat': return <ChatTab {...props} />;
             case 'Media': return <MediaTab {...props} />;
+            case 'Drawing': return <DrawingTab {...props} />;
             case 'Payments': return <PaymentsTab {...props} />;
             case 'POs': return <POTab {...props} />;
-            case 'Schedule': return <Schedule {...props} />;
+            case 'SiteVisits': return <SiteVisits {...props} />;
             case 'Internal Notes': return <ActivityTab {...props} />;
             case 'History': return <History {...props} />;
             default: return <DetailsTab {...props} />;
@@ -178,7 +197,7 @@ const LeadDetailView = ({ lead, onBack, onJobCreated }) => {
                     {/* Left Side: Client Name + Status Badges & Sub-details */}
                     <div className="d-flex flex-column gap-1">
                         <div className="d-flex align-items-center flex-wrap gap-2">
-                            <h2 className="fw-bold text-dark mb-0 fs-3">{currentLead.client_name}</h2>
+                            <h2 className="fw-bold text-dark mb-0 fs-5">{currentLead.client_name}</h2>
                             
                             <span className="badge bg-emerald-100 text-emerald-800 bg-success-subtle text-success px-2.5 py-1 rounded-pill small fw-semibold">
                                 {currentLead.status?.toUpperCase() || 'LEAD'}
@@ -232,6 +251,15 @@ const LeadDetailView = ({ lead, onBack, onJobCreated }) => {
                             </select>
                         </div>
 
+                        {/* Edit Button */}
+                        <button 
+                            onClick={() => setShowEditModal(true)} 
+                            className="btn btn-outline-secondary px-3 shadow-sm text-nowrap d-inline-flex align-items-center justify-content-center"
+                            style={{ borderRadius: '8px', height: '38px', fontSize: '13px', fontWeight: 600 }}
+                        >
+                            <i className="bi bi-pencil-square me-2"></i> Edit
+                        </button>
+
                         {/* Convert Button */}
                         <button 
                             onClick={() => setShowJobModal(true)} 
@@ -276,6 +304,13 @@ const LeadDetailView = ({ lead, onBack, onJobCreated }) => {
                 show={showModal} 
                 onClose={() => setShowModal(false)} 
                 onGlazierCreated={fetchGlaziers} 
+            />
+
+            <EditLeadModal
+                show={showEditModal}
+                onClose={() => setShowEditModal(false)}
+                lead={currentLead}
+                onLeadUpdated={fetchLeadDetail}
             />
         </div>
     );

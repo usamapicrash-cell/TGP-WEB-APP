@@ -12,10 +12,9 @@ const SiteVisitModal = ({ show, onClose, visitData, leadId, onSuccess }) => {
         end_time: '',
         status: 'scheduled',
         description: '',
-        icon: 'bi-calendar-check' // Default icon
+        icon: 'bi-calendar-check'
     });
 
-    // Icons ki list dropdown ke liye
     const iconOptions = [
         { label: 'General Visit', value: 'bi-geo-alt' },
         { label: 'Measurement', value: 'bi-rulers' },
@@ -64,7 +63,18 @@ const SiteVisitModal = ({ show, onClose, visitData, leadId, onSuccess }) => {
         try {
             let response;
             if (visitData) {
-                response = await api.put(`/appointments/${visitData.id}`, formData);
+                // Check if only status was changed
+                const isOnlyStatusChange = 
+                    visitData.status !== formData.status && 
+                    visitData.date === formData.date && 
+                    visitData.time === formData.time;
+
+                const payload = {
+                    ...formData,
+                    skip_email: isOnlyStatusChange
+                };
+
+                response = await api.put(`/appointments/${visitData.id}`, payload);
                 notify.success("Site visit updated successfully!");
             } else {
                 response = await api.post(`/appointments/lead/${leadId}`, formData);
@@ -91,14 +101,12 @@ const SiteVisitModal = ({ show, onClose, visitData, leadId, onSuccess }) => {
 
                     <div className="modal-body px-4 pb-4">
                         <form onSubmit={handleSubmit}>
-                            {/* Title */}
                             <div className="mb-3">
                                 <label className="form-label small fw-bold mb-1">Title *</label>
                                 <input type="text" name="title" required className="form-control form-control-sm bg-light border-0 py-2 shadow-none" 
                                     value={formData.title} onChange={handleChange} placeholder="E.g. Measurement for Glass" />
                             </div>
 
-                            {/* Icon Selection Dropdown */}
                             <div className="mb-3">
                                 <label className="form-label small fw-bold mb-1">Visit Type Icon</label>
                                 <select name="icon" className="form-select form-select-sm bg-light border-0 py-2 shadow-none" 
@@ -109,14 +117,12 @@ const SiteVisitModal = ({ show, onClose, visitData, leadId, onSuccess }) => {
                                 </select>
                             </div>
 
-                            {/* Date */}
                             <div className="mb-3">
                                 <label className="form-label small fw-bold mb-1">Scheduled Date *</label>
                                 <input type="date" name="date" required className="form-control form-control-sm bg-light border-0 py-2 shadow-none" 
                                     value={formData.date} onChange={handleChange} />
                             </div>
 
-                            {/* Times */}
                             <div className="row g-3 mb-3">
                                 <div className="col-md-6">
                                     <label className="form-label small fw-bold mb-1">Start Time *</label>
@@ -130,7 +136,6 @@ const SiteVisitModal = ({ show, onClose, visitData, leadId, onSuccess }) => {
                                 </div>
                             </div>
 
-                            {/* Status & Notes (Same as before) */}
                             <div className="mb-3">
                                 <label className="form-label small fw-bold mb-1">Status</label>
                                 <select name="status" className="form-select form-select-sm bg-light border-0 py-2 shadow-none" value={formData.status} onChange={handleChange}>

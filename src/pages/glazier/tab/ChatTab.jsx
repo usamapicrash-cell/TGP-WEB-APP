@@ -124,9 +124,9 @@ const ChatTab = ({ job }) => {
                     <button className="btn btn-light btn-sm rounded-circle" onClick={() => fileInputRef.current.click()}>
                         <i className="bi bi-paperclip text-primary"></i>
                     </button>
-                    <button className="btn btn-light btn-sm rounded-circle" onClick={() => setShowSketchModal(true)}>
+                    {/*<button className="btn btn-light btn-sm rounded-circle" onClick={() => setShowSketchModal(true)}>
                         <i className="bi bi-palette text-success"></i>
-                    </button>
+                    </button>*/}
                 </div>
             </div>
 

@@ -3,6 +3,7 @@ import api from '../../../api/axios'; // Apka axios instance
 import DetailsTab from './tab/DetailsTab';
 import ChatTab from './tab/ChatTab';
 import MediaTab from './tab/MediaTab';
+import DrawingTab from './tab/DrawingTab'; // NEW: admin drawing tool
 import PaymentsTab from './tab/PaymentsTab';
 import POTab from './tab/POTab';
 import SiteVisitsTab from './tab/SiteVisitsTab';
@@ -15,7 +16,7 @@ const WorkOrderDetailView = ({ order, onBack }) => {
     const [fullOrderData, setFullOrderData] = useState(null);
     const [loading, setLoading] = useState(true);
 
-    const tabs = ['Details', 'Chat', 'Media', 'POs', 'Payments', 'Site Visits', 'Internal Notes', 'History'];
+    const tabs = ['Details', 'Chat', 'Media', 'Drawing', 'POs', 'Payments', 'Site Visits', 'Internal Notes', 'History'];
 
     // --- Fetch Single Job Detail ---
     const fetchOrderDetail = useCallback(async () => {
@@ -51,6 +52,7 @@ const WorkOrderDetailView = ({ order, onBack }) => {
             case 'Details': return <DetailsTab order={fullOrderData} onUpdate={fetchOrderDetail} />;
             case 'Chat': return <ChatTab {...commonProps} />;
             case 'Media': return <MediaTab {...commonProps} />;
+            case 'Drawing': return <DrawingTab {...commonProps} />;
             case 'Payments': return <PaymentsTab {...commonProps} />;
             case 'POs': return <POTab {...commonProps} />;
             case 'Site Visits': return <SiteVisitsTab {...commonProps} />;

@@ -186,9 +186,9 @@ const ChatTab = ({ lead }) => {
                                     <i className="bi bi-paperclip fs-5 text-primary"></i>
                                 </button>
                                 
-                                <button type="button" className="btn btn-light rounded-circle p-2 d-flex align-items-center justify-content-center" style={{ width: '38px', height: '38px' }} onClick={() => setShowSketchModal(true)} title="Site Sketch">
+                                {/*<button type="button" className="btn btn-light rounded-circle p-2 d-flex align-items-center justify-content-center" style={{ width: '38px', height: '38px' }} onClick={() => setShowSketchModal(true)} title="Site Sketch">
                                     <i className="bi bi-palette fs-5 text-success"></i>
-                                </button>
+                                </button>*/}
 
                                 <input 
                                     type="text" 

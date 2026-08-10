@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
 import FullCalendar from '@fullcalendar/react';
 import dayGridPlugin from '@fullcalendar/daygrid';
 import timeGridPlugin from '@fullcalendar/timegrid';
@@ -13,11 +14,10 @@ const calendarStyles = `
   .fc-theme-standard td, .fc-theme-standard th { border: 1px solid #f8f9fa !important; }
   .fc .fc-col-header-cell { padding: 8px 0; background: #fff; font-weight: 700; color: #2b3a67; font-size: 12px; }
   
-  /* Half-hour slot height adjusted for mobile & desktop */
   .fc .fc-timegrid-slot { height: 40px !important; border-bottom: 1px solid #f8f9fa !important; }
   .fc .fc-timegrid-slot-label { vertical-align: middle; color: #adb5bd; font-size: 10px; border: none !important; }
   
-  .fc-v-event { border: none !important; box-shadow: 0 2px 4px rgba(0,0,0,0.05) !important; background: transparent !important; }
+  .fc-v-event { border: none !important; box-shadow: 0 2px 4px rgba(0,0,0,0.05) !important; background: transparent !important; cursor: pointer !important; }
   
   @keyframes spin { 100% { transform:rotate(360deg); } }
   .spin-icon { animation: spin 1s linear infinite; }
@@ -25,7 +25,6 @@ const calendarStyles = `
   .refresh-btn { transition: all 0.2s ease; border: 1px solid #eee !important; width: 32px; height: 32px; }
   .refresh-btn:hover { background-color: #f8f9fa !important; transform: rotate(15deg); }
 
-  /* Custom Scrollbars */
   .fc-scroller::-webkit-scrollbar { width: 4px; height: 4px; }
   .fc-scroller::-webkit-scrollbar-thumb { background: #e9ecef; border-radius: 10px; }
 
@@ -37,6 +36,7 @@ const calendarStyles = `
 `;
 
 const AdminCalendar = () => {
+    const navigate = useNavigate();
     const [showModal, setShowModal] = useState(false);
     const calendarRef = useRef(null);
     const [viewType, setViewType] = useState('timeGridWeek');
@@ -48,21 +48,35 @@ const AdminCalendar = () => {
         try {
             setLoading(true);
             const response = await api.get('/appointments'); 
-            const mappedEvents = response.data.map(visit => ({
-                id: visit.id,
-                title: visit.title || 'No Name',
-                start: `${visit.date}T${visit.time}`,
-                end: visit.end_time ? `${visit.date}T${visit.end_time}` : `${visit.date}T${visit.time}`,
-                backgroundColor: visit.status === 'completed' ? '#e8f5e9' : '#ffffff',
-                borderColor: visit.status === 'completed' ? '#4caf50' : '#2b3a67',
-                extendedProps: {
-                    clientName: visit.lead?.client_name || 'No Name',
-                    leadId: visit.lead?.lead_number || visit.lead?.gjob?.job_number || 'N/A',
-                    glazier: visit.lead?.gjob?.glazier?.name || visit.tech_name || 'Unassigned',
-                    location: visit.lead?.address || 'No Address',
-                    status: visit.status,
-                }
-            }));
+            const mappedEvents = response.data.map(visit => {
+                
+                // Extract job object from API response
+                const gjob = visit.lead?.gjob || visit.gjob || {};
+                
+                // Strictly check if the status is 'job'
+                const isActualJob = gjob.status === 'job';
+                
+                const jobId = isActualJob ? gjob.id : null;
+                const leadId = visit.lead_id || visit.lead?.id;
+
+                return {
+                    id: visit.id,
+                    title: visit.title || 'No Name',
+                    start: `${visit.date}T${visit.time}`,
+                    end: visit.end_time ? `${visit.date}T${visit.end_time}` : `${visit.date}T${visit.time}`,
+                    backgroundColor: visit.status === 'completed' ? '#e8f5e9' : '#ffffff',
+                    borderColor: visit.status === 'completed' ? '#4caf50' : '#2b3a67',
+                    extendedProps: {
+                        clientName: visit.lead?.client_name || 'No Name',
+                        displayId: isActualJob ? (gjob.job_number || `JB-${gjob.id}`) : (visit.lead?.lead_number || 'N/A'),
+                        glazier: gjob.glazier?.name || visit.tech_name || 'Unassigned',
+                        location: visit.lead?.job_address || visit.lead?.address || 'No Address',
+                        status: visit.status,
+                        jobId: jobId,
+                        leadId: leadId
+                    }
+                };
+            });
             setEvents(mappedEvents);
         } catch (error) {
             console.error("Error fetching calendar:", error);
@@ -70,6 +84,20 @@ const AdminCalendar = () => {
             setTimeout(() => setLoading(false), 500);
         }
     }, []);
+
+    // Dynamic Click Event Handler
+    const handleEventClick = (clickInfo) => {
+        const { jobId, leadId } = clickInfo.event.extendedProps;
+
+        // Agar status === 'job' tha tabhi jobId populate hoga
+        if (jobId) {
+            navigate(`/admin/work-orders/${jobId}`);
+        } else if (leadId) {
+            navigate(`/admin/leads/${leadId}`);
+        } else {
+            console.warn("No Job ID or Lead ID associated with this event.");
+        }
+    };
 
     const updateTitle = () => {
         if (calendarRef.current) setCurrentDateTitle(calendarRef.current.getApi().view.title);
@@ -81,16 +109,16 @@ const AdminCalendar = () => {
     }, [fetchAllVisits]);
 
     const handleNav = (action) => {
-        const api = calendarRef.current.getApi();
-        if (action === 'prev') api.prev();
-        else if (action === 'next') api.next();
-        else api.today();
+        const calendarApi = calendarRef.current.getApi();
+        if (action === 'prev') calendarApi.prev();
+        else if (action === 'next') calendarApi.next();
+        else calendarApi.today();
         updateTitle();
     };
 
     const handleViewChange = (view) => {
-        const api = calendarRef.current.getApi();
-        api.changeView(view);
+        const calendarApi = calendarRef.current.getApi();
+        calendarApi.changeView(view);
         setViewType(view);
         updateTitle();
     };
@@ -115,10 +143,8 @@ const AdminCalendar = () => {
             </div>
 
             <div className="card border-0 shadow-sm overflow-hidden" style={{ borderRadius: '12px' }}>
-                {/* Responsive Custom Toolbar */}
+                {/* Custom Toolbar */}
                 <div className="d-flex flex-column flex-sm-row justify-content-between align-items-center p-2 gap-2 border-bottom bg-white">
-                    
-                    {/* Left: Prev/Next/Today Navigation */}
                     <div className="d-flex align-items-center justify-content-between w-100 w-sm-auto gap-1">
                         <div className="d-flex align-items-center gap-1">
                             <button className="btn btn-xs btn-outline-light text-dark border-0 p-1" onClick={() => handleNav('prev')}>
@@ -132,18 +158,15 @@ const AdminCalendar = () => {
                             </button>
                         </div>
                         
-                        {/* Title inside mobile nav row for space optimization */}
                         <span className="fw-bold text-dark d-sm-none text-end text-truncate" style={{ fontSize: '13px', maxWidth: '150px' }}>
                             {currentDateTitle}
                         </span>
                     </div>
 
-                    {/* Middle: Title (Desktop view) */}
                     <span className="fw-bold text-dark text-center d-none d-sm-block text-truncate" style={{ fontSize: '14px', flex: 1 }}>
                         {currentDateTitle}
                     </span>
 
-                    {/* Right: View switcher & Refresh */}
                     <div className="d-flex align-items-center justify-content-between w-100 w-sm-auto gap-2">
                         <div className="btn-group bg-light p-1 rounded-2 flex-grow-1 flex-sm-grow-0">
                             {[
@@ -178,12 +201,13 @@ const AdminCalendar = () => {
                     slotDuration="00:30:00"
                     headerToolbar={false}
                     events={events}
+                    eventClick={handleEventClick}
                     eventContent={(info) => (
                         <div className="h-100 p-1 border-start border-3 rounded shadow-sm bg-white overflow-hidden" 
                              style={{ borderColor: info.event.borderColor }}>
                             
                             <div className="d-flex justify-content-between align-items-start border-bottom pb-1 mb-1">
-                                <span className="text-primary fw-bold" style={{ fontSize: '9px' }}>#{info.event.extendedProps.leadId}</span>
+                                <span className="text-primary fw-bold" style={{ fontSize: '9px' }}>#{info.event.extendedProps.displayId}</span>
                                 {info.event.extendedProps.status === 'completed' && <i className="bi bi-check-circle-fill text-success" style={{ fontSize: '9px' }}></i>}
                             </div>
 

@@ -117,6 +117,7 @@ const DetailsTab = ({ leadId }) => {
                             <i className="bi bi-pin-map text-muted me-3 mt-1"></i>
                             <div>
                                 <label className="text-muted small d-block">Job Site Address</label>
+                                <p> <span className="fw-semibold">care_of: </span>{lead?.care_of}</p> 
                                 <span className="fw-semi-bold text-dark">{lead?.job_address || lead?.address}</span>
                                 {(!lead?.job_address || lead?.job_address === lead?.address) && (
                                     <span className="badge bg-light text-muted fw-normal ms-2 border" style={{ fontSize: '10px' }}>Same as Primary</span>

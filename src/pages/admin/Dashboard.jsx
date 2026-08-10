@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
     AreaChart, Area, ResponsiveContainer, BarChart, Bar,
     PieChart, Pie, Cell, Tooltip, XAxis, YAxis, CartesianGrid,
@@ -39,6 +40,7 @@ const CustomTooltip = ({ active, payload, label }) => {
 };
 
 const AdminDashboard = () => {
+    const navigate = useNavigate();
     const [dashboardData, setDashboardData] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
@@ -192,12 +194,22 @@ const AdminDashboard = () => {
 
     const recentInvoices = dashboardData?.recentInvoices || [];
     const appointments = dashboardData?.appointments || [];
+    console.log(appointments);
 
     return (
         <div className="container-fluid p-2 p-md-4 overflow-hidden" style={{ minHeight: '100vh', backgroundColor: '#f8f9fa' }}>
-            <div className="mb-4 border-bottom pb-3">
-                <h3 className="fw-bold mb-0 fs-4 fs-md-3" style={{ color: QB_COLORS.dark }}>Business Overview</h3>
-                <p className="text-muted small mb-0">Real-time Financial & Operational Insights</p>
+            <div className="mb-4 border-bottom pb-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <div>
+                    <h3 className="fw-bold mb-0 fs-4 fs-md-3" style={{ color: QB_COLORS.dark }}>Business Overview</h3>
+                    <p className="text-muted small mb-0">Real-time Financial & Operational Insights</p>
+                </div>
+                <button
+                    className="btn text-white fw-semibold px-3 py-2 shadow-sm"
+                    style={{ backgroundColor: '#34497e', borderRadius: '10px', border: 'none' }}
+                    onClick={() => navigate('/admin/reports')}
+                >
+                    <i className="bi bi-bar-chart-line me-2"></i>Reports
+                </button>
             </div>
 
             {/* Top Stats Cards */}
@@ -310,62 +322,102 @@ const AdminDashboard = () => {
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        {appointments.length > 0 ? appointments.map((app, i) => (
-                                            <tr key={i} className="border-bottom-0">
-                                                <td className="ps-0 py-3">
+                                          {appointments.length > 0 ? (
+                                            appointments.map((app, i) => {
+                                              // Dynamic navigation logic
+                                              const gjob = app.gjob || app.lead?.gjob || {};
+                                              const lead = app.lead || {};
+                                              const isActualJob = gjob.status === 'job';
+                                              const jobId = isActualJob ? gjob.id : app.job_id;
+                                              const leadId = app.lead_id || app.lead?.id;
+                                              const displayId = lead.order_no ? `#${lead.order_no}` : '';
+                                              const handleRowClick = () => {
+                                                if (isActualJob) {
+                                                  navigate(`/admin/work-orders/${jobId}`);
+                                                } else if (leadId) {
+                                                  navigate(`/admin/leads/${leadId}`);
+                                                } else {
+                                                  console.warn("No Job ID or Lead ID found for this appointment.");
+                                                }
+                                              };
+
+                                              return (
+                                                <tr 
+                                                  key={app.id || i} 
+                                                  onClick={handleRowClick}
+                                                  className="border-bottom-0 clickable-row" 
+                                                  style={{ cursor: 'pointer', transition: 'background-color 0.2s' }}
+                                                >
+                                                  <td className="ps-0 py-3">
                                                     <div className="d-flex align-items-center">
-                                                        <div className="d-flex flex-column">
-                                                            <span className={`fw-bold small ${app.is_today ? 'text-primary' : 'text-dark'}`}>
-                                                                {app.is_today ? 'Today' : app.date}
-                                                            </span>
-                                                            <span className="text-muted" style={{ fontSize: '11px' }}>
-                                                                <i className="bi bi-clock me-1"></i>{app.time}
-                                                            </span>
-                                                        </div>
+                                                      <div className="d-flex flex-column">
+                                                        <span className={`fw-bold small ${app.is_today ? 'text-primary' : 'text-dark'}`}>
+                                                          {app.is_today ? 'Today' : app.date}
+                                                        </span>
+                                                        <span className="text-muted" style={{ fontSize: '11px' }}>
+                                                          <i className="bi bi-clock me-1"></i>{app.time}
+                                                        </span>
+                                                      </div>
                                                     </div>
-                                                </td>
-                                                <td>
+                                                  </td>
+                                                  <td>
                                                     <div className="d-flex flex-column" style={{ maxWidth: '140px' }}>
-                                                        <span className="small fw-bold text-dark text-truncate">{app.client}</span>
-                                                        <span className="text-muted text-truncate" style={{ fontSize: '11px' }}>
-                                                            {app.title}
-                                                        </span>
+                                                      <span className="small fw-bold text-dark text-truncate">{app.client}</span>
+                                                      <span className="text-muted text-truncate" style={{ fontSize: '11px' }}>
+                                                            {app.title} {displayId && <span className="ms-1 fw-medium text-primary">{displayId}</span>}
+                                                      </span>
                                                     </div>
-                                                </td>
-                                                <td>
+                                                  </td>
+                                                  <td>
                                                     <div className="d-flex align-items-center">
-                                                        <div className="avatar-xs me-2 d-flex align-items-center justify-content-center rounded-circle bg-soft-info text-info fw-bold flex-shrink-0" 
-                                                             style={{ width: '26px', height: '26px', fontSize: '10px', backgroundColor: '#e0f7fa' }}>
-                                                            {app.glazier ? app.glazier.split(' ').map(n => n[0]).join('') : 'UN'}
-                                                        </div>
-                                                        <span className="small text-dark fw-medium text-truncate" style={{ maxWidth: '100px' }}>
-                                                            {app.glazier || 'Not Assigned'}
-                                                        </span>
+                                                      <div 
+                                                        className="avatar-xs me-2 d-flex align-items-center justify-content-center rounded-circle bg-soft-info text-info fw-bold flex-shrink-0" 
+                                                        style={{ width: '26px', height: '26px', fontSize: '10px', backgroundColor: '#e0f7fa' }}
+                                                      >
+                                                        {app.glazier && app.glazier !== 'Not Set' 
+                                                          ? app.glazier.split(' ').map(n => n[0]).join('') 
+                                                          : 'UN'}
+                                                      </div>
+                                                      <span className="small text-dark fw-medium text-truncate" style={{ maxWidth: '100px' }}>
+                                                        {app.glazier || 'Not Assigned'}
+                                                      </span>
                                                     </div>
-                                                </td>
-                                                <td>
-                                                    <span className={`badge rounded-pill ${app.type === 'site_visit' ? 'bg-info-light text-info' : 'bg-primary-light text-primary'}`} 
-                                                          style={{ padding: '4px 8px', fontSize: '9px', fontWeight: '600', letterSpacing: '0.3px', 
-                                                                   backgroundColor: app.type === 'site_visit' ? '#e1f5fe' : '#e8eaf6' }}>
-                                                        <i className={`bi ${app.type === 'site_visit' ? 'bi-geo-alt' : 'bi-tools'} me-1`}></i>
-                                                        {app.type === 'site_visit' ? 'SITE' : 'INSTALL'}
+                                                  </td>
+                                                  <td>
+                                                    <span 
+                                                      className={`badge rounded-pill ${app.type === 'site_visit' ? 'bg-info-light text-info' : 'bg-primary-light text-primary'}`} 
+                                                      style={{ 
+                                                        padding: '4px 8px', 
+                                                        fontSize: '9px', 
+                                                        fontWeight: '600', 
+                                                        letterSpacing: '0.3px', 
+                                                        backgroundColor: app.type === 'site_visit' ? '#e1f5fe' : '#e8eaf6' 
+                                                      }}
+                                                    >
+                                                      <i className={`bi ${app.type === 'site_visit' ? 'bi-geo-alt' : 'bi-tools'} me-1`}></i>
+                                                      {app.type === 'site_visit' ? 'SITE' : 'INSTALL'}
                                                     </span>
-                                                </td>
-                                                <td className="text-end pe-0">
-                                                    <span className={`fw-bold ${app.status === 'pending' ? 'text-warning' : 'text-success'}`} style={{ fontSize: '10px' }}>
-                                                        <i className="bi bi-circle-fill me-1" style={{ fontSize: '7px' }}></i>
-                                                        {app.status.toUpperCase()}
+                                                  </td>
+                                                  <td className="text-end pe-0">
+                                                    <span 
+                                                      className={`fw-bold ${app.status === 'pending' ? 'text-warning' : 'text-success'}`} 
+                                                      style={{ fontSize: '10px' }}
+                                                    >
+                                                      <i className="bi bi-circle-fill me-1" style={{ fontSize: '7px' }}></i>
+                                                      {app.status ? app.status.toUpperCase() : 'PENDING'}
                                                     </span>
-                                                </td>
-                                            </tr>
-                                        )) : (
+                                                  </td>
+                                                </tr>
+                                              );
+                                            })
+                                          ) : (
                                             <tr>
-                                                <td colSpan="5" className="text-center py-4">
-                                                    <p className="text-muted small mb-0">No upcoming tasks for the next 7 days.</p>
-                                                </td>
+                                              <td colSpan="5" className="text-center py-4">
+                                                <p className="text-muted small mb-0">No upcoming tasks for the next 7 days.</p>
+                                              </td>
                                             </tr>
-                                        )}
-                                    </tbody>
+                                          )}
+                                        </tbody>
                                 </table>
                             </div>
                         </div>

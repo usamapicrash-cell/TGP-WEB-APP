@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
 import api from '../../api/axios';
 import CreateLeadModal from './modal/CreateLeadModal';
 import LeadDetailView from './lead/LeadDetailView';
@@ -6,8 +7,12 @@ import LeadTypeModal from './modal/LeadTypeModal';
 import Pagination from '../../components/Pagination';
 
 const AdminLeads = () => {
+    const { id: leadIdFromUrl } = useParams(); // URL parameter extraction
+    const navigate = useNavigate();
+
     const [leads, setLeads] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [detailLoading, setDetailLoading] = useState(false);
     const [pagination, setPagination] = useState({});
     const [stats, setStats] = useState({ website: 0, call: 0, email: 0, manual: 0 });
     
@@ -21,7 +26,7 @@ const AdminLeads = () => {
     const [selectedLead, setSelectedLead] = useState(null);
     const [showTypeModal, setShowTypeModal] = useState(false);        
 
-    // --- Fetch Leads with Params ---
+    // --- Fetch Leads List ---
     const fetchLeads = useCallback(async () => {
         try {
             setLoading(true);
@@ -44,9 +49,41 @@ const AdminLeads = () => {
         }
     }, [page, search, status, source]);
 
+    // --- Fetch Single Lead Detail on Refresh ---
+    const fetchLeadDetail = useCallback(async (id) => {
+        try {
+            setDetailLoading(true);
+            const response = await api.get(`/leads/${id}`);
+            setSelectedLead(response.data.lead || response.data);
+        } catch (err) {
+            console.error("Error fetching lead detail:", err);
+            navigate('/admin/leads', { replace: true });
+        } finally {
+            setDetailLoading(false);
+        }
+    }, [navigate]);
+
+    // Handles URL change and syncs state (Handles Refresh Case)
     useEffect(() => {
-        fetchLeads();
-    }, [fetchLeads]);
+        if (leadIdFromUrl) {
+            fetchLeadDetail(leadIdFromUrl);
+        } else {
+            setSelectedLead(null);
+            fetchLeads();
+        }
+    }, [leadIdFromUrl, fetchLeads, fetchLeadDetail]);
+
+    // Single Lead select handler
+    const handleSelectLead = (lead) => {
+        setSelectedLead(lead);
+        navigate(`/admin/leads/${lead.id}`);
+    };
+
+    // Close Detail View handler
+    const handleBackToList = () => {
+        setSelectedLead(null);
+        navigate('/admin/leads');
+    };
 
     const handleSearch = (e) => {
         setSearch(e.target.value);
@@ -104,20 +141,18 @@ const AdminLeads = () => {
         </>
     );
 
+    if (detailLoading) {
+        return <div className="p-5 text-center"><div className="spinner-border text-primary" role="status"></div></div>;
+    }
+
     return (
         <div className="p-2 p-md-3">
             {selectedLead ? (
                 <LeadDetailView
                     key={selectedLead.id} 
                     lead={selectedLead}
-                    onBack={() => {
-                        setSelectedLead(null);
-                        fetchLeads();
-                    }}
-                    onJobCreated={() => {
-                        setSelectedLead(null);
-                        fetchLeads();
-                    }}
+                    onBack={handleBackToList}
+                    onJobCreated={handleBackToList}
                 />
             ) : (
                 <>
@@ -128,7 +163,6 @@ const AdminLeads = () => {
                             <p className="text-muted small mb-0">Manage incoming leads and convert them to active jobs</p>
                         </div>
 
-                        {/* Buttons Container: Mobile par full width (w-100), Desktop par right aligned (ms-sm-auto / justify-content-sm-end) */}
                         <div className="d-flex w-100 w-sm-auto justify-content-end justify-content-sm-end align-items-center gap-2 ms-sm-auto"> 
                             <button 
                                 className="btn btn-outline-secondary flex-fill flex-sm-grow-0 px-3" 
@@ -266,10 +300,10 @@ const AdminLeads = () => {
                                                             }}>
                                                             {lead.source || 'Manual'}
                                                         </span>
-                                                    </td>                                                   
+                                                    </td>                                                        
                                                     <td>
                                                         <button className="btn btn-link btn-sm text-decoration-none" style={{ color: 'var(--primary-blue)' }}
-                                                            onClick={() => setSelectedLead(lead)}>
+                                                            onClick={() => handleSelectLead(lead)}>
                                                             View Detail <i className="bi bi-arrow-right ms-1"></i>
                                                         </button>
                                                     </td>
@@ -318,7 +352,7 @@ const AdminLeads = () => {
                                             <span className={`badge rounded-pill ${lead.status === 'quote' ? 'bg-primary-subtle text-primary' : 'bg-success-subtle text-success'}`}>
                                                 {lead.status}
                                             </span>
-                                            <button className="btn btn-sm btn-outline-primary rounded-pill px-3" onClick={() => setSelectedLead(lead)}>
+                                            <button className="btn btn-sm btn-outline-primary rounded-pill px-3" onClick={() => handleSelectLead(lead)}>
                                                 View Detail <i className="bi bi-arrow-right ms-1"></i>
                                             </button>
                                         </div>

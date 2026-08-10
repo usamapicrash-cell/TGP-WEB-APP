@@ -255,7 +255,7 @@ const AdminPurchaseOrder = () => {
             </div>
 
             {/* Table Container */}
-            <div className="card border-0 shadow-sm overflow-hidden" style={{ borderRadius: '15px' }}>
+            <div className="card border-0 shadow-sm" style={{ borderRadius: '15px' }}>
                 <div className="table-responsive">
                     <table className="table table-hover align-middle mb-0" style={{ minWidth: '750px' }}>
                         <thead className="bg-light border-bottom">

@@ -196,9 +196,9 @@ const Messages = () => {
                                     <button className="btn btn-light btn-sm rounded-circle p-2" onClick={() => fileInputRef.current.click()} title="Attach File">
                                         <i className="bi bi-paperclip text-primary fs-6"></i>
                                     </button>
-                                    <button className="btn btn-light btn-sm rounded-circle p-2" onClick={() => setShowSketchModal(true)} title="Draw Sketch">
+                                   {/* <button className="btn btn-light btn-sm rounded-circle p-2" onClick={() => setShowSketchModal(true)} title="Draw Sketch">
                                         <i className="bi bi-palette text-success fs-6"></i>
-                                    </button>
+                                    </button>*/}
                                 </div>
                             </div>
 

@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
 import FullCalendar from '@fullcalendar/react';
 import dayGridPlugin from '@fullcalendar/daygrid';
 import timeGridPlugin from '@fullcalendar/timegrid';
@@ -17,7 +18,7 @@ const calendarStyles = `
   .fc .fc-timegrid-slot { height: 42px !important; border-bottom: 1px solid #f8f9fa !important; }
   .fc .fc-timegrid-slot-label { vertical-align: middle; color: #adb5bd; font-size: 10px; border: none !important; }
   
-  .fc-v-event { border: none !important; box-shadow: 0 2px 4px rgba(0,0,0,0.05) !important; background: transparent !important; }
+  .fc-v-event { border: none !important; box-shadow: 0 2px 4px rgba(0,0,0,0.05) !important; background: transparent !important; cursor: pointer !important; }
   
   @keyframes spin { 100% { transform:rotate(360deg); } }
   .spin-icon { animation: spin 1s linear infinite; }
@@ -36,6 +37,7 @@ const calendarStyles = `
 `;
 
 const AdminCalendar = ({ isCompact = false }) => {
+    const navigate = useNavigate();
     const [showModal, setShowModal] = useState(false);
     const calendarRef = useRef(null);
     const [viewType, setViewType] = useState('timeGridWeek');
@@ -47,21 +49,35 @@ const AdminCalendar = ({ isCompact = false }) => {
         try {
             setLoading(true);
             const response = await api.get('/appointments'); 
-            const mappedEvents = response.data.map(visit => ({
-                id: visit.id,
-                title: visit.title || 'No Name',
-                start: `${visit.date}T${visit.time}`,
-                end: visit.end_time ? `${visit.date}T${visit.end_time}` : `${visit.date}T${visit.time}`,
-                backgroundColor: visit.status === 'completed' ? '#e8f5e9' : '#ffffff',
-                borderColor: visit.status === 'completed' ? '#4caf50' : '#2b3a67',
-                extendedProps: {
-                    clientName: visit.lead?.client_name || 'No Name',
-                    leadId: visit.lead?.gjob?.job_number || visit.lead?.lead_number || 'N/A',
-                    glazier: visit.lead?.gjob?.glazier?.name || visit.tech_name || 'Unassigned',
-                    location: visit.lead?.address || 'No Address',
-                    status: visit.status,
-                }
-            }));
+            const mappedEvents = response.data.map(visit => {
+
+                // Safely extract gjob object
+                const gjob = visit.lead?.gjob || visit.gjob || {};
+                
+                // Check if it has been converted to an actual job
+                const isActualJob = gjob.status === 'job';
+
+                const jobId = isActualJob ? gjob.id : null;
+                const leadId = visit.lead_id || visit.lead?.id;
+
+                return {
+                    id: visit.id,
+                    title: visit.title || 'No Name',
+                    start: `${visit.date}T${visit.time}`,
+                    end: visit.end_time ? `${visit.date}T${visit.end_time}` : `${visit.date}T${visit.time}`,
+                    backgroundColor: visit.status === 'completed' ? '#e8f5e9' : '#ffffff',
+                    borderColor: visit.status === 'completed' ? '#4caf50' : '#2b3a67',
+                    extendedProps: {
+                        clientName: visit.lead?.client_name || 'No Name',
+                        displayId: isActualJob ? (gjob.job_number || `JB-${gjob.id}`) : (visit.lead?.lead_number || 'N/A'),
+                        glazier: gjob.glazier?.name || visit.tech_name || 'Unassigned',
+                        location: visit.lead?.job_address || visit.lead?.address || 'No Address',
+                        status: visit.status,
+                        jobId: jobId,
+                        leadId: leadId
+                    }
+                };
+            });
             setEvents(mappedEvents);
         } catch (error) {
             console.error("Error fetching calendar:", error);
@@ -92,6 +108,21 @@ const AdminCalendar = ({ isCompact = false }) => {
         calendarApi.changeView(view);
         setViewType(view);
         updateTitle();
+    };
+
+    // Dynamic Route Handling based on Status
+    const handleEventClick = (clickInfo) => {
+        const { jobId, leadId } = clickInfo.event.extendedProps;
+
+        if (jobId) {
+            // Converts to Work Order route if status === 'job'
+            navigate(`/admin/work-orders/${jobId}`);
+        } else if (leadId) {
+            // Fallbacks to Lead route if status === 'lead'
+            navigate(`/admin/leads/${leadId}`);
+        } else {
+            console.warn("No valid Job ID or Lead ID attached to this appointment.");
+        }
     };
 
     return (
@@ -170,12 +201,13 @@ const AdminCalendar = ({ isCompact = false }) => {
                     slotDuration="00:30:00"
                     headerToolbar={false}
                     events={events}
+                    eventClick={handleEventClick}
                     eventContent={(info) => (
                         <div className="h-100 p-1 border-start border-3 rounded shadow-sm bg-white overflow-hidden" 
                              style={{ borderColor: info.event.borderColor }}>
                             
                             <div className="d-flex justify-content-between align-items-start border-bottom pb-1 mb-1">
-                                <span className="text-primary fw-bold" style={{ fontSize: '9px' }}>#{info.event.extendedProps.leadId}</span>
+                                <span className="text-primary fw-bold" style={{ fontSize: '9px' }}>#{info.event.extendedProps.displayId}</span>
                                 {info.event.extendedProps.status === 'completed' && <i className="bi bi-check-circle-fill text-success" style={{ fontSize: '9px' }}></i>}
                             </div>
 

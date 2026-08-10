@@ -36,10 +36,23 @@ export const CallProvider = ({ children }) => {
         return fallback;
     };
 
+    // Component top pe ek ref rakho jisme logged-in user id cache ho
+    const currentUserIdRef = useRef(null);
+
+    useEffect(() => {
+        api.get('/user')
+            .then(res => { currentUserIdRef.current = res.data?.id ?? null; })
+            .catch(() => {});
+    }, []);
+
     // 🔥 Forceful Instant State Reset
     const cleanUpCallState = (reason = "Unknown") => {
         console.log(`[Call Cleanup Triggered] -> Reason: ${reason}`);
 
+        if (isOutboundCallActiveRef.current && callState.phoneNumber) {
+            api.post('/communications/call-end', { phone: callState.phoneNumber }).catch(() => {});
+        }
+        
         isOutboundCallActiveRef.current = false;
         activeConversationUuidRef.current = null;
 
@@ -146,6 +159,8 @@ export const CallProvider = ({ children }) => {
 
                 const rawStatus = (payload?.status || '').toLowerCase().trim();
                 const direction = (payload?.direction || '').toLowerCase().trim();
+                const clientName = payload?.clientName; // 🔥 fix: camelCase — event ke broadcastWith() se match
+
                 console.log(`[Pusher Broadcast Captured] Status: "${rawStatus}" | Direction: "${direction}"`, payload);
 
                 const bucket = classifyStatus(rawStatus);
@@ -261,11 +276,20 @@ export const CallProvider = ({ children }) => {
                     setCallState({
                         status: 'incoming',
                         phoneNumber: parsedNumber,
-                        clientName: parsedNumber,
+                        clientName: parsedNumber, // naam aane tak fallback
                         isMuted: false
                     });
                     setShowCallWidget(true);
                     bindDirectCallEvents(callObj);
+
+                    // 🔥 Naya: naam lookup karo, jaise hi mile UI update ho jayegi
+                    api.get('/communications/lookup-caller', { params: { phone: parsedNumber } })
+                        .then(res => {
+                            if (res.data?.client_name && isMountedRef.current) {
+                                setCallState(prev => prev.status === 'idle' ? prev : { ...prev, clientName: res.data.client_name });
+                            }
+                        })
+                        .catch(() => {}); // silently keep the number as fallback
                 };
 
                 clientApp.on("member:call", handleIncomingCall);
@@ -305,7 +329,9 @@ export const CallProvider = ({ children }) => {
 
         try {
             const call = await voiceAppRef.current.callServer(formattedNumber, 'phone', {
-                number: formattedNumber
+                number: formattedNumber,
+                user_id: currentUserIdRef.current, // 🔥 naya
+
             });
 
             activeCallRef.current = call;
