@@ -1,8 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
-import { useDispatch, useSelector } from 'react-redux';
-import { logout, setCredentials } from './store'; // Adjust import paths as needed
-import api from './api/axios';
+import { useSelector } from 'react-redux';
 import ProtectedRoute from './components/ProtectedRoute';
 
 // --- Global Voice Call Context & Component ---
@@ -66,39 +64,6 @@ const AuthRedirectWrapper = ({ children }) => {
 };
 
 function App() {
-  const dispatch = useDispatch();
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    const checkUserSession = async () => {
-      const token = localStorage.getItem('token');
-      if (token) {
-        try {
-          // Backend API call to verify token and user state
-          const response = await api.get('/user'); 
-          dispatch(setCredentials({ user: response.data, token }));
-        } catch (error) {
-          // Password change hua hoga ya token expire -> logout
-          localStorage.removeItem('token');
-          localStorage.removeItem('user');
-          if (dispatch) dispatch(logout());
-        }
-      }
-      setLoading(false);
-    };
-
-    checkUserSession();
-  }, [dispatch]);
-
-  if (loading) {
-    return (
-      <div className="d-flex justify-content-center align-items-center vh-100">
-        <div className="spinner-border text-primary" role="status">
-          <span className="visually-hidden">Loading...</span>
-        </div>
-      </div>
-    );
-  }
   return (
     <>
     <CallProvider> {/* Poori app ko Voice Channel ke pipeline se wrap kiya */}

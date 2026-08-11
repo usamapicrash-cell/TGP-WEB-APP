@@ -2,14 +2,15 @@
 import axios from 'axios';
 
 const api = axios.create({
-    baseURL: 'https://backend.theglasspeople.com/api',
+    // baseURL: 'http://localhost:8000/api', // Adjust to your Laravel URL
+    baseURL: 'https://backend.theglasspeople.com/api', // Adjust to your Laravel URL
     headers: {
         'Accept': 'application/json',
         'Content-Type': 'application/json',
     }
 });
 
-// Request Interceptor: Pass Token
+// Add interceptor to handle tokens
 api.interceptors.request.use((config) => {
     const token = localStorage.getItem('token');
     if (token) {
@@ -18,22 +19,5 @@ api.interceptors.request.use((config) => {
     return config;
 });
 
-// Response Interceptor: Handle Auto-Logout (Password Change / Token Expire)
-api.interceptors.response.use(
-    (response) => response,
-    (error) => {
-        if (error.response && error.response.status === 401) {
-            // Storage clear karein
-            localStorage.removeItem('token');
-            localStorage.removeItem('user');
-            
-            // Redirect to Login Page
-            if (window.location.pathname !== '/login') {
-                window.location.href = '/login';
-            }
-        }
-        return Promise.reject(error);
-    }
-);
-
+// CRITICAL: Make sure this line exists!
 export default api;
