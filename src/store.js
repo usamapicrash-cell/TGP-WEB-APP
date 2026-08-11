@@ -16,7 +16,7 @@ const authSlice = createSlice({
       localStorage.setItem('token', action.payload.token);
       localStorage.setItem('user', JSON.stringify(action.payload.user));
     },
-    logOut: (state) => {
+    logout: (state) => {
       state.user = null;
       state.token = null;
       state.isAuthenticated = false;
@@ -25,7 +25,9 @@ const authSlice = createSlice({
   },
 });
 
-export const { setCredentials, logOut } = authSlice.actions;
+// Both names exported to support both 'logout' and 'logOut' imports
+export const { setCredentials, logout } = authSlice.actions;
+export const logOut = logout; 
 
 // The Actual Store
 export const store = configureStore({
@@ -33,3 +35,5 @@ export const store = configureStore({
     auth: authSlice.reducer,
   },
 });
+
+export default store;
