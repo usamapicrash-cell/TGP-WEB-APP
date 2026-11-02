@@ -60,6 +60,26 @@ const AdminCalendar = ({ isCompact = false }) => {
                 const jobId = isActualJob ? gjob.id : null;
                 const leadId = visit.lead_id || visit.lead?.id;
 
+                // 👈 Dynamic Glazier extraction priority:
+                // 1. Direct Visit Glazier (visit.glazier.name)
+                // 2. Direct Visit Glazier Object if loaded at top level
+                // 3. Job Glaziers Many-to-Many List
+                // 4. Single Job Glazier
+                // 5. tech_name
+                let glazierName = 'Unassigned';
+
+                if (visit.glazier?.name) {
+                    glazierName = visit.glazier.name;
+                } else if (visit.glazier_name) {
+                    glazierName = visit.glazier_name;
+                } else if (gjob.glaziers && gjob.glaziers.length > 0) {
+                    glazierName = gjob.glaziers.map(g => g.name).join(', ');
+                } else if (gjob.glazier?.name) {
+                    glazierName = gjob.glazier.name;
+                } else if (visit.tech_name) {
+                    glazierName = visit.tech_name;
+                }
+
                 return {
                     id: visit.id,
                     title: visit.title || 'No Name',
@@ -70,7 +90,7 @@ const AdminCalendar = ({ isCompact = false }) => {
                     extendedProps: {
                         clientName: visit.lead?.client_name || 'No Name',
                         displayId: isActualJob ? (gjob.job_number || `JB-${gjob.id}`) : (visit.lead?.lead_number || 'N/A'),
-                        glazier: gjob.glazier?.name || visit.tech_name || 'Unassigned',
+                        glazier: glazierName,
                         location: visit.lead?.job_address || visit.lead?.address || 'No Address',
                         status: visit.status,
                         jobId: jobId,

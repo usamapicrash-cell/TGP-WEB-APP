@@ -686,6 +686,7 @@ const Reports = () => {
                                         {loading ? <TableSkeletonRows cols={6} /> : attendance.length === 0 ? (
                                             <tr><td colSpan="6" className="text-center py-5 text-muted">No glazier activity found in this range.</td></tr>
                                         ) : attendance.map(a => {
+                                            console.log(a);
                                             const st = actionStyle(a.action);
                                             return (
                                                 <tr key={a.id}>

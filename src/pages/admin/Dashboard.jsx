@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
     AreaChart, Area, ResponsiveContainer, BarChart, Bar,
@@ -17,10 +17,8 @@ const QB_COLORS = {
     purple: '#8d10ee'
 };
 
-// Dummy data for visual charts
 const statsData = [{ v: 40 }, { v: 70 }, { v: 50 }, { v: 90 }, { v: 60 }, { v: 80 }, { v: 100 }];
 
-// --- Skeleton Loaders ---
 const SkeletonBase = ({ style }) => (
     <div className="skeleton-loader" style={{ backgroundColor: '#e2e8f0', borderRadius: '8px', ...style }} />
 );
@@ -45,31 +43,50 @@ const AdminDashboard = () => {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
 
-    useEffect(() => {
-        const fetchDashboardData = async () => {
-            setLoading(true);
-            setError(null);
-            try {
-                const response = await api.get('/dashboard-data'); 
-                if (response.data.success) {
-                    setDashboardData(response.data.data);
-                } else {
-                    throw new Error(response.data.message || "Something went wrong");
-                }
-            } catch (err) {
-                setError(err.message || "Failed to connect to server");
-            } finally {
-                setLoading(false);
+    const [filterRange, setFilterRange] = useState('this_month');
+    const [customDates, setCustomDates] = useState({ startDate: '', endDate: '' });
+    const [activeDetailModal, setActiveDetailModal] = useState(null);
+
+    const fetchDashboardData = useCallback(async () => {
+        setLoading(true);
+        setError(null);
+        try {
+            const params = {
+                range: filterRange,
+                start_date: filterRange === 'custom' ? customDates.startDate : undefined,
+                end_date: filterRange === 'custom' ? customDates.endDate : undefined,
+            };
+
+            const response = await api.get('/dashboard-data', { params }); 
+            if (response.data.success) {
+                setDashboardData(response.data.data);
+            } else {
+                throw new Error(response.data.message || "Something went wrong");
             }
-        };
+        } catch (err) {
+            setError(err.message || "Failed to connect to server");
+        } finally {
+            setLoading(false);
+        }
+    }, [filterRange, customDates]);
 
-        fetchDashboardData();
-    }, []);
+    useEffect(() => {
+        if (filterRange !== 'custom' || (customDates.startDate && customDates.endDate)) {
+            fetchDashboardData();
+        }
+    }, [fetchDashboardData, filterRange, customDates]);
 
-    const MiniStatsCard = ({ title, amount, subtext, color, chartType = "bar" }) => (
-        <div className="card border-0 shadow-sm bg-white h-100 overflow-hidden stats-card-hover">
+    const MiniStatsCard = ({ title, amount, subtext, color, chartType = "bar", onClick }) => (
+        <div 
+            className="card border-0 shadow-sm bg-white h-100 overflow-hidden stats-card-hover"
+            onClick={onClick}
+            style={{ cursor: onClick ? 'pointer' : 'default' }}
+        >
             <div className="p-3 pb-1">
-                <p className="text-muted small fw-bold mb-1 text-uppercase">{title}</p>
+                <div className="d-flex justify-content-between align-items-center">
+                    <p className="text-muted small fw-bold mb-1 text-uppercase">{title}</p>
+                    <span className="badge bg-light text-dark x-small" style={{ fontSize: '9px' }}>Details <i className="bi bi-chevron-right"></i></span>
+                </div>
                 <div className="d-flex justify-content-between align-items-center">
                     <div>
                         <h3 className="fw-bold mb-0 fs-4 fs-md-3" style={{ color: QB_COLORS.dark }}>{amount}</h3>
@@ -144,7 +161,7 @@ const AdminDashboard = () => {
                     <i className="bi bi-exclamation-octagon text-danger display-4"></i>
                     <h5 className="mt-3 fw-bold">Connection Error</h5>
                     <p className="text-muted small mb-4">{error}</p>
-                    <button className="btn btn-primary px-4 rounded-pill" onClick={() => window.location.reload()}>
+                    <button className="btn btn-primary px-4 rounded-pill" onClick={fetchDashboardData}>
                         <i className="bi bi-arrow-clockwise me-1"></i> Retry
                     </button>
                 </div>
@@ -152,7 +169,7 @@ const AdminDashboard = () => {
         );
     }
 
-    if (loading) {
+    if (loading && !dashboardData) {
         return (
             <div className="container-fluid p-2 p-md-4">
                 <SkeletonBase style={{ width: '200px', height: '30px', marginBottom: '20px' }} />
@@ -174,7 +191,6 @@ const AdminDashboard = () => {
         );
     }
 
-    // --- Data Mapping ---
     const stats = dashboardData?.stats || {};
     
     const leadData = dashboardData?.regionData?.map(item => ({
@@ -203,13 +219,49 @@ const AdminDashboard = () => {
                     <h3 className="fw-bold mb-0 fs-4 fs-md-3" style={{ color: QB_COLORS.dark }}>Business Overview</h3>
                     <p className="text-muted small mb-0">Real-time Financial & Operational Insights</p>
                 </div>
-                <button
-                    className="btn text-white fw-semibold px-3 py-2 shadow-sm"
-                    style={{ backgroundColor: '#34497e', borderRadius: '10px', border: 'none' }}
-                    onClick={() => navigate('/admin/reports')}
-                >
-                    <i className="bi bi-bar-chart-line me-2"></i>Reports
-                </button>
+
+                <div className="d-flex align-items-center flex-wrap gap-2">
+                    <div className="btn-group shadow-sm bg-white rounded-3 p-1 border">
+                        {['today', 'this_week', 'this_month', 'custom'].map((rangeKey) => (
+                            <button
+                                key={rangeKey}
+                                className={`btn btn-sm ${filterRange === rangeKey ? 'btn-primary text-white fw-bold' : 'btn-light text-secondary'}`}
+                                onClick={() => setFilterRange(rangeKey)}
+                                style={{ borderRadius: '6px', fontSize: '11px', textTransform: 'capitalize' }}
+                            >
+                                {rangeKey.replace('_', ' ')}
+                            </button>
+                        ))}
+                    </div>
+
+                    {filterRange === 'custom' && (
+                        <div className="d-flex align-items-center gap-1 bg-white p-1 rounded-3 border shadow-sm">
+                            <input
+                                type="date"
+                                className="form-control form-control-sm border-0"
+                                value={customDates.startDate}
+                                onChange={(e) => setCustomDates(prev => ({ ...prev, startDate: e.target.value }))}
+                                style={{ fontSize: '11px' }}
+                            />
+                            <span className="text-muted x-small">to</span>
+                            <input
+                                type="date"
+                                className="form-control form-control-sm border-0"
+                                value={customDates.endDate}
+                                onChange={(e) => setCustomDates(prev => ({ ...prev, endDate: e.target.value }))}
+                                style={{ fontSize: '11px' }}
+                            />
+                        </div>
+                    )}
+
+                    <button
+                        className="btn text-white fw-semibold px-3 py-2 shadow-sm"
+                        style={{ backgroundColor: '#34497e', borderRadius: '10px', border: 'none' }}
+                        onClick={() => navigate('/admin/reports')}
+                    >
+                        <i className="bi bi-bar-chart-line me-2"></i>Reports
+                    </button>
+                </div>
             </div>
 
             {/* Top Stats Cards */}
@@ -221,6 +273,7 @@ const AdminDashboard = () => {
                         subtext="Total Contracts"
                         color={QB_COLORS.blue}
                         chartType="bar"
+                        onClick={() => setActiveDetailModal({ type: 'invoiced', title: 'Invoiced Contracts' })}
                     />
                 </div>
                 <div className="col-12 col-sm-6 col-xl-3">
@@ -230,6 +283,7 @@ const AdminDashboard = () => {
                         subtext="Collected Amount"
                         color={QB_COLORS.green}
                         chartType="area"
+                        onClick={() => setActiveDetailModal({ type: 'received', title: 'Collected Amount Details' })}
                     />
                 </div>
                 <div className="col-12 col-sm-6 col-xl-3">
@@ -239,6 +293,7 @@ const AdminDashboard = () => {
                         subtext="Pending Balance"
                         color={QB_COLORS.red}
                         chartType="bar"
+                        onClick={() => setActiveDetailModal({ type: 'outstanding', title: 'Outstanding Balances' })}
                     />
                 </div>
                 <div className="col-12 col-sm-6 col-xl-3">
@@ -248,6 +303,7 @@ const AdminDashboard = () => {
                         subtext="Success Margin"
                         color={QB_COLORS.dark}
                         chartType="area"
+                        onClick={() => setActiveDetailModal({ type: 'rate', title: 'Collection Performance' })}
                     />
                 </div>
             </div>
@@ -309,7 +365,6 @@ const AdminDashboard = () => {
                                 </span>
                             </div>
 
-                            {/* Table Container Updated */}
                             <div className="table-responsive w-100 style-scroll">
                                 <table className="table align-middle mb-0" style={{ width: '100%', minWidth: '500px' }}>
                                     <thead>
@@ -322,102 +377,121 @@ const AdminDashboard = () => {
                                         </tr>
                                     </thead>
                                     <tbody>
-                                          {appointments.length > 0 ? (
+                                        {appointments.length > 0 ? (
                                             appointments.map((app, i) => {
-                                              // Dynamic navigation logic
-                                              const gjob = app.gjob || app.lead?.gjob || {};
-                                              const lead = app.lead || {};
-                                              const isActualJob = gjob.status === 'job';
-                                              const jobId = isActualJob ? gjob.id : app.job_id;
-                                              const leadId = app.lead_id || app.lead?.id;
-                                              const displayId = lead.order_no ? `#${lead.order_no}` : '';
-                                              const handleRowClick = () => {
-                                                if (isActualJob) {
-                                                  navigate(`/admin/work-orders/${jobId}`);
-                                                } else if (leadId) {
-                                                  navigate(`/admin/leads/${leadId}`);
-                                                } else {
-                                                  console.warn("No Job ID or Lead ID found for this appointment.");
-                                                }
-                                              };
+                                                console.log(app);
+                                                const gjob = app.gjob || app.lead?.gjob || {};
+                                                const lead = app.lead || {};
+                                                const isActualJob = gjob.status === 'job';
+                                                const jobId = isActualJob ? gjob.id : app.job_id;
+                                                const leadId = app.lead_id || app.lead?.id;
+                                                const displayId = lead.order_no ? `#${lead.order_no}` : '';
 
-                                              return (
-                                                <tr 
-                                                  key={app.id || i} 
-                                                  onClick={handleRowClick}
-                                                  className="border-bottom-0 clickable-row" 
-                                                  style={{ cursor: 'pointer', transition: 'background-color 0.2s' }}
-                                                >
-                                                  <td className="ps-0 py-3">
-                                                    <div className="d-flex align-items-center">
-                                                      <div className="d-flex flex-column">
-                                                        <span className={`fw-bold small ${app.is_today ? 'text-primary' : 'text-dark'}`}>
-                                                          {app.is_today ? 'Today' : app.date}
-                                                        </span>
-                                                        <span className="text-muted" style={{ fontSize: '11px' }}>
-                                                          <i className="bi bi-clock me-1"></i>{app.time}
-                                                        </span>
-                                                      </div>
-                                                    </div>
-                                                  </td>
-                                                  <td>
-                                                    <div className="d-flex flex-column" style={{ maxWidth: '140px' }}>
-                                                      <span className="small fw-bold text-dark text-truncate">{app.client}</span>
-                                                      <span className="text-muted text-truncate" style={{ fontSize: '11px' }}>
-                                                            {app.title} {displayId && <span className="ms-1 fw-medium text-primary">{displayId}</span>}
-                                                      </span>
-                                                    </div>
-                                                  </td>
-                                                  <td>
-                                                    <div className="d-flex align-items-center">
-                                                      <div 
-                                                        className="avatar-xs me-2 d-flex align-items-center justify-content-center rounded-circle bg-soft-info text-info fw-bold flex-shrink-0" 
-                                                        style={{ width: '26px', height: '26px', fontSize: '10px', backgroundColor: '#e0f7fa' }}
-                                                      >
-                                                        {app.glazier && app.glazier !== 'Not Set' 
-                                                          ? app.glazier.split(' ').map(n => n[0]).join('') 
-                                                          : 'UN'}
-                                                      </div>
-                                                      <span className="small text-dark fw-medium text-truncate" style={{ maxWidth: '100px' }}>
-                                                        {app.glazier || 'Not Assigned'}
-                                                      </span>
-                                                    </div>
-                                                  </td>
-                                                  <td>
-                                                    <span 
-                                                      className={`badge rounded-pill ${app.type === 'site_visit' ? 'bg-info-light text-info' : 'bg-primary-light text-primary'}`} 
-                                                      style={{ 
-                                                        padding: '4px 8px', 
-                                                        fontSize: '9px', 
-                                                        fontWeight: '600', 
-                                                        letterSpacing: '0.3px', 
-                                                        backgroundColor: app.type === 'site_visit' ? '#e1f5fe' : '#e8eaf6' 
-                                                      }}
+                                                // --- Dynamic Glaziers Name & Initials Extractor ---
+                                                let glazierDisplay = 'Not Assigned';
+                                                let initialLetters = 'UN';
+
+                                                // 1. Check if glaziers array exists & has items
+                                                if (gjob.glaziers && Array.isArray(gjob.glaziers) && gjob.glaziers.length > 0) {
+                                                    const names = gjob.glaziers.map(g => g.name).filter(Boolean);
+                                                    if (names.length > 0) {
+                                                        glazierDisplay = names.join(', ');
+                                                        initialLetters = names[0].split(' ').map(n => n[0]).join('').toUpperCase();
+                                                    }
+                                                } 
+                                                // 2. Fallback to single glazier object
+                                                else if (gjob.glazier && gjob.glazier.name) {
+                                                    glazierDisplay = gjob.glazier.name;
+                                                    initialLetters = glazierDisplay.split(' ').map(n => n[0]).join('').toUpperCase();
+                                                } 
+                                                // 3. Fallback if backend passed app.glazier string directly
+                                                else if (app.glazier && typeof app.glazier === 'string') {
+                                                    glazierDisplay = app.glazier;
+                                                    const firstName = app.glazier.split(',')[0].trim();
+                                                    if (firstName !== 'Not Set' && firstName !== 'Not Assigned') {
+                                                        initialLetters = firstName.split(' ').map(n => n[0]).join('').toUpperCase();
+                                                    }
+                                                }
+
+                                                const handleRowClick = () => {
+                                                    if (isActualJob) {
+                                                        navigate(`/admin/work-orders/${jobId}`);
+                                                    } else if (leadId) {
+                                                        navigate(`/admin/leads/${leadId}`);
+                                                    } else {
+                                                        console.warn("No Job ID or Lead ID found for this appointment.");
+                                                    }
+                                                };
+
+                                                return (
+                                                    <tr 
+                                                        key={app.id || i} 
+                                                        onClick={handleRowClick}
+                                                        className="border-bottom-0 clickable-row" 
+                                                        style={{ cursor: 'pointer', transition: 'background-color 0.2s' }}
                                                     >
-                                                      <i className={`bi ${app.type === 'site_visit' ? 'bi-geo-alt' : 'bi-tools'} me-1`}></i>
-                                                      {app.type === 'site_visit' ? 'SITE' : 'INSTALL'}
-                                                    </span>
-                                                  </td>
-                                                  <td className="text-end pe-0">
-                                                    <span 
-                                                      className={`fw-bold ${app.status === 'pending' ? 'text-warning' : 'text-success'}`} 
-                                                      style={{ fontSize: '10px' }}
-                                                    >
-                                                      <i className="bi bi-circle-fill me-1" style={{ fontSize: '7px' }}></i>
-                                                      {app.status ? app.status.toUpperCase() : 'PENDING'}
-                                                    </span>
-                                                  </td>
-                                                </tr>
-                                              );
+                                                        <td className="ps-0 py-3">
+                                                            <div className="d-flex align-items-center">
+                                                                <div className="d-flex flex-column">
+                                                                    <span className={`fw-bold small ${app.is_today ? 'text-primary' : 'text-dark'}`}>
+                                                                        {app.is_today ? 'Today' : app.date}
+                                                                    </span>
+                                                                    <span className="text-muted" style={{ fontSize: '11px' }}>
+                                                                        <i className="bi bi-clock me-1"></i>{app.time}
+                                                                    </span>
+                                                                </div>
+                                                            </div>
+                                                        </td>
+                                                        <td>
+                                                            <div className="d-flex flex-column" style={{ maxWidth: '140px' }}>
+                                                                <span className="small fw-bold text-dark text-truncate">{app.client || lead.client_name || 'N/A'}</span>
+                                                                <span className="text-muted text-truncate" style={{ fontSize: '11px' }}>
+                                                                    {app.title} {displayId && <span className="ms-1 fw-medium text-primary">{displayId}</span>}
+                                                                </span>
+                                                            </div>
+                                                        </td>
+                                                        <td>
+                                                            <div className="d-flex align-items-center">
+                                                                <span className="small text-dark fw-medium text-truncate" style={{ maxWidth: '130px' }} title={glazierDisplay}>
+                                                                    {glazierDisplay}
+                                                                </span>
+                                                            </div>
+                                                        </td>
+                                                        <td>
+                                                            <span 
+                                                                className={`badge rounded-pill ${app.type === 'site_visit' ? 'bg-info-light text-info' : 'bg-primary-light text-primary'}`} 
+                                                                style={{ 
+                                                                    padding: '4px 8px', 
+                                                                    fontSize: '9px', 
+                                                                    fontWeight: '600', 
+                                                                    letterSpacing: '0.3px', 
+                                                                    backgroundColor: app.type === 'site_visit' ? '#e1f5fe' : '#e8eaf6' 
+                                                                }}
+                                                            >
+                                                                <i className={`bi ${app.type === 'site_visit' ? 'bi-geo-alt' : 'bi-tools'} me-1`}></i>
+                                                                {app.type === 'site_visit' ? 'SITE' : 'INSTALL'}
+                                                            </span>
+                                                        </td>
+                                                        <td className="text-end pe-0">
+                                                            <span 
+                                                                className={`fw-bold ${app.status === 'pending' ? 'text-warning' : 'text-success'}`} 
+                                                                style={{ fontSize: '10px' }}
+                                                            >
+                                                                <i className="bi bi-circle-fill me-1" style={{ fontSize: '7px' }}></i>
+                                                                {app.status ? app.status.toUpperCase() : 'PENDING'}
+                                                            </span>
+                                                        </td>
+                                                    </tr>
+                                                );
                                             })
-                                          ) : (
+                                        ) : (
                                             <tr>
-                                              <td colSpan="5" className="text-center py-4">
-                                                <p className="text-muted small mb-0">No upcoming tasks for the next 7 days.</p>
-                                              </td>
+                                                <td colSpan="5" className="text-center py-4">
+                                                    <p className="text-muted small mb-0">No upcoming tasks for the next 7 days.</p>
+                                                </td>
                                             </tr>
-                                          )}
-                                        </tbody>
+                                        )}
+                                    </tbody>
                                 </table>
                             </div>
                         </div>
@@ -427,7 +501,6 @@ const AdminDashboard = () => {
 
             {/* Bottom Section */}
             <div className="row g-3">
-                {/* Recent Invoices */}
                 <div className="col-12 col-lg-7">
                     <div className="card border shadow-sm bg-white h-100">
                         <div className="card-body p-3">
@@ -475,7 +548,6 @@ const AdminDashboard = () => {
                     </div>
                 </div>
 
-                {/* Purchase Orders */}
                 <div className="col-12 col-lg-5">
                     <div className="card border shadow-sm bg-white h-100">
                         <div className="card-body p-3">
@@ -483,7 +555,6 @@ const AdminDashboard = () => {
                                 <h6 className="text-muted small fw-bold text-uppercase mb-0">Latest Purchase Orders</h6>
                             </div>
                             
-                            {/* Mini Trend Chart */}
                             <div className="mb-3" style={{ width: '100%', height: '100px' }}>
                                 <ResponsiveContainer width="100%" height="100%">
                                     <LineChart data={dashboardData?.chartData}>
@@ -496,7 +567,6 @@ const AdminDashboard = () => {
                                 </ResponsiveContainer>
                             </div>
 
-                            {/* PO List */}
                             <div className="mt-2">
                                 {dashboardData?.latestPO?.length > 0 ? (
                                     dashboardData.latestPO.map((po, i) => (
@@ -528,6 +598,40 @@ const AdminDashboard = () => {
                     </div>
                 </div>
             </div>
+
+            {/* Stats Detail Modal */}
+            {activeDetailModal && (
+                <div className="modal show d-block" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
+                    <div className="modal-dialog modal-dialog-centered">
+                        <div className="modal-content border-0 shadow rounded-4">
+                            <div className="modal-header border-bottom-0">
+                                <h6 className="modal-title fw-bold">{activeDetailModal.title}</h6>
+                                <button type="button" className="btn-close" onClick={() => setActiveDetailModal(null)}></button>
+                            </div>
+                            <div className="modal-body py-2">
+                                <div className="p-3 rounded bg-light">
+                                    <div className="d-flex justify-content-between mb-2">
+                                        <span className="small text-muted">Applied Filter:</span>
+                                        <span className="small fw-bold text-capitalize">{filterRange.replace('_', ' ')}</span>
+                                    </div>
+                                    <div className="d-flex justify-content-between">
+                                        <span className="small text-muted">Value:</span>
+                                        <span className="small fw-bold text-primary">
+                                            {activeDetailModal.type === 'invoiced' && `$${stats.contract_total || '0.00'}`}
+                                            {activeDetailModal.type === 'received' && `$${stats.total_collected || '0.00'}`}
+                                            {activeDetailModal.type === 'outstanding' && `$${stats.remaining_balance || '0.00'}`}
+                                            {activeDetailModal.type === 'rate' && `${stats.collected_percentage || 0}%`}
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div className="modal-footer border-top-0 pt-0">
+                                <button className="btn btn-sm btn-secondary rounded-pill px-3" onClick={() => setActiveDetailModal(null)}>Close</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             <style>{`
                 .x-small { font-size: 11px; }

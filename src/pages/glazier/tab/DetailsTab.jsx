@@ -72,6 +72,11 @@ const DetailsTab = ({ order, onUpdate }) => {
 
     const getInitials = (name) => name ? name.split(' ').map(n => n[0]).join('').toUpperCase() : 'NA';
 
+    // Multiple Glaziers Fallback Logic
+    const assignedGlaziers = (order?.glaziers && order.glaziers.length > 0) 
+        ? order.glaziers 
+        : (order?.glazier ? [order.glazier] : []);
+
     return (
         <div className="row g-4">
             <div className="col-md-8">
@@ -80,15 +85,24 @@ const DetailsTab = ({ order, onUpdate }) => {
                     <div className="card-body p-4">
                         <h5 className="fw-bold mb-4" style={{ fontSize: '1.1rem' }}>Job Information</h5>
                         <div className="row g-4">
-                            {/* Assigned To */}
+                            
+                            {/* Assigned To (Multiple Glaziers Support) */}
                             <div className="col-6 col-md-6">
                                 <label className="text-muted small fw-bold text-uppercase mb-2 d-block">Assigned To</label>
-                                <div className="d-flex align-items-center">
-                                    <div className="bg-primary text-white rounded-circle me-2 d-flex align-items-center justify-content-center fw-bold" 
-                                         style={{ width: '36px', height: '36px', fontSize: '12px' }}>
-                                        {getInitials(order.glazier?.name)}
-                                    </div>
-                                    <span className="fw-bold text-dark">{order.glazier?.name || 'Unassigned'}</span>
+                                <div className="d-flex align-items-center flex-wrap gap-2">
+                                    {assignedGlaziers.length > 0 ? (
+                                        assignedGlaziers.map((glz) => (
+                                            <div key={glz.id} className="d-flex align-items-center bg-light px-2 py-1 rounded-pill border">
+                                                <div className="bg-primary text-white rounded-circle me-1 d-flex align-items-center justify-content-center fw-bold" 
+                                                     style={{ width: '28px', height: '28px', fontSize: '10px' }}>
+                                                    {getInitials(glz.name)}
+                                                </div>
+                                                <span className="fw-bold small text-dark me-1">{glz.name}</span>
+                                            </div>
+                                        ))
+                                    ) : (
+                                        <span className="text-muted small fw-bold">Unassigned</span>
+                                    )}
                                 </div>
                             </div>
 
@@ -142,17 +156,6 @@ const DetailsTab = ({ order, onUpdate }) => {
                                          style={{ width: `${currentProgress}%`, borderRadius: '10px', transition: 'width 0.3s ease' }}>
                                     </div>
                                 </div>
-                                {/*<input 
-                                    type="range" 
-                                    className="form-range custom-range" 
-                                    min="0" max="100" 
-                                    step="1"
-                                    value={currentProgress} 
-                                    disabled={isUpdating || currentStatus === 'completed'}
-                                    onChange={(e) => setCurrentProgress(e.target.value)}
-                                    onMouseUp={(e) => handleUpdate(currentStatus, e.target.value)}
-                                    onTouchEnd={(e) => handleUpdate(currentStatus, e.target.value)}
-                                />*/}
                             </div>
 
                             {/* Description */}
@@ -165,19 +168,6 @@ const DetailsTab = ({ order, onUpdate }) => {
                         </div>
                     </div>
                 </div>
-
-                {/* Audit Summary Section */}
-                {/*<div className="card border-0 shadow-sm p-4" style={{ borderRadius: '16px' }}>
-                    <div className="d-flex justify-content-between align-items-center mb-3">
-                        <h6 className="fw-bold mb-0">Job Activity Summary</h6>
-                        <span className="text-primary small fw-bold">Active Log</span>
-                    </div>
-                    <div className="bg-light p-3 rounded-3 text-center">
-                        <p className="small text-muted mb-0 italic">
-                           Recent activities are tracked in the history tab.
-                        </p>
-                    </div>
-                </div>*/}
             </div>
 
             {/* Right Column: Location & Contact */}

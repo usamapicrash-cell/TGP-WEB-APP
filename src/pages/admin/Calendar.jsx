@@ -50,14 +50,62 @@ const AdminCalendar = () => {
             const response = await api.get('/appointments'); 
             const mappedEvents = response.data.map(visit => {
                 
-                // Extract job object from API response
-                const gjob = visit.lead?.gjob || visit.gjob || {};
+                // Extract lead and job objects from API response
+                const lead = visit.lead || {};
+                const gjob = lead.gjob || visit.gjob || {};
                 
                 // Strictly check if the status is 'job'
                 const isActualJob = gjob.status === 'job';
                 
                 const jobId = isActualJob ? gjob.id : null;
-                const leadId = visit.lead_id || visit.lead?.id;
+                const leadId = visit.lead_id || lead.id;
+
+                // ----------------------------------------------------
+                // 👈 Dynamic Extraction: Saare Glaziers Collect Karein
+                // ----------------------------------------------------
+                const glazierNamesList = [];
+
+                // 1. Visit Level Direct Glazier
+                if (visit.glazier?.name) {
+                    glazierNamesList.push(visit.glazier.name);
+                } else if (visit.glazier_name) {
+                    glazierNamesList.push(visit.glazier_name);
+                }
+
+                // 2. Job Many-To-Many Glaziers Array (gjob.glaziers)
+                if (Array.isArray(gjob.glaziers) && gjob.glaziers.length > 0) {
+                    gjob.glaziers.forEach(g => {
+                        if (g?.name) glazierNamesList.push(g.name);
+                    });
+                }
+
+                // 3. Lead Many-To-Many Glaziers Array (lead.glaziers)
+                if (Array.isArray(lead.glaziers) && lead.glaziers.length > 0) {
+                    lead.glaziers.forEach(g => {
+                        if (g?.name) glazierNamesList.push(g.name);
+                    });
+                }
+
+                // 4. Single Job Glazier Object
+                if (gjob.glazier?.name) {
+                    glazierNamesList.push(gjob.glazier.name);
+                }
+
+                // 5. Single Lead Glazier Object
+                if (lead.glazier?.name) {
+                    glazierNamesList.push(lead.glazier.name);
+                }
+
+                // 6. Fallback tech_name
+                if (visit.tech_name) {
+                    glazierNamesList.push(visit.tech_name);
+                }
+
+                // Remove duplicate names
+                const uniqueGlaziers = [...new Set(glazierNamesList.filter(Boolean))];
+                
+                // Formatted Comma Separated String
+                const glazierDisplay = uniqueGlaziers.length > 0 ? uniqueGlaziers.join(', ') : 'Unassigned';
 
                 return {
                     id: visit.id,
@@ -67,10 +115,10 @@ const AdminCalendar = () => {
                     backgroundColor: visit.status === 'completed' ? '#e8f5e9' : '#ffffff',
                     borderColor: visit.status === 'completed' ? '#4caf50' : '#2b3a67',
                     extendedProps: {
-                        clientName: visit.lead?.client_name || 'No Name',
-                        displayId: isActualJob ? (gjob.job_number || `JB-${gjob.id}`) : (visit.lead?.lead_number || 'N/A'),
-                        glazier: gjob.glazier?.name || visit.tech_name || 'Unassigned',
-                        location: visit.lead?.job_address || visit.lead?.address || 'No Address',
+                        clientName: lead.client_name || 'No Name',
+                        displayId: isActualJob ? (gjob.job_number || `JB-${gjob.id}`) : (lead.lead_number || 'N/A'),
+                        glazier: glazierDisplay,
+                        location: lead.job_address || lead.address || 'No Address',
                         status: visit.status,
                         jobId: jobId,
                         leadId: leadId
@@ -89,7 +137,6 @@ const AdminCalendar = () => {
     const handleEventClick = (clickInfo) => {
         const { jobId, leadId } = clickInfo.event.extendedProps;
 
-        // Agar status === 'job' tha tabhi jobId populate hoga
         if (jobId) {
             navigate(`/admin/work-orders/${jobId}`);
         } else if (leadId) {

@@ -3,7 +3,7 @@ import api from '../../../../api/axios';
 import { toast } from 'react-hot-toast';
 
 const EmailSupplier = ({ lead }) => {
-    const [view, setView] = useState('list');
+    const [view, setView] = useState('list'); // 'list', 'read', 'compose'
     const [emails, setEmails] = useState([]);
     const [selectedEmail, setSelectedEmail] = useState(null);
     const [loading, setLoading] = useState(false);
@@ -19,7 +19,7 @@ const EmailSupplier = ({ lead }) => {
     const [composeData, setComposeData] = useState({
         to: "",
         subject: `Pricing Inquiry: Order/Lead #${lead?.order_no || lead?.lead_number || ''}`,
-        body: `Hi,\n\nPlease provide pricing for the following items regarding Job #${lead?.order_no}.\n\nRegards,`
+        body: `Hi,\n\nPlease provide pricing for the following items regarding Job #${lead?.order_no || ''}.\n\nRegards,`
     });
 
     const ADMIN_EMAIL = "sales@theglasspeople.com";
@@ -37,17 +37,17 @@ const EmailSupplier = ({ lead }) => {
         }
     }, []);
 
-    const fetchEmails = useCallback(async () => {
+    const fetchEmails = useCallback(async (isBackground = false) => {
         if (!lead?.order_no) return;
-        setLoading(true);
+        if (!isBackground) setLoading(true);
         try {
             const res = await api.get(`/emails_supplier?lead_orderno=${lead.order_no}`);
             setEmails(Array.isArray(res.data) ? res.data : (res.data.emails || []));
         } catch (error) {
             console.error("Supplier Email fetch error:", error);
-            toast.error("Failed to load supplier emails");
+            if (!isBackground) toast.error("Failed to load supplier emails");
         } finally {
-            setLoading(false);
+            if (!isBackground) setLoading(false);
         }
     }, [lead?.order_no]);
 
@@ -62,8 +62,15 @@ const EmailSupplier = ({ lead }) => {
     }, [view, fetchSuppliers]);
 
     const handleIframeLoad = () => {
-        if (iframeRef.current && iframeRef.current.contentWindow) {
-            iframeRef.current.style.height = iframeRef.current.contentWindow.document.body.scrollHeight + 'px';
+        if (iframeRef.current && iframeRef.current.contentDocument) {
+            const doc = iframeRef.current.contentDocument;
+            const height = Math.max(
+                doc.body ? doc.body.scrollHeight : 0,
+                doc.documentElement ? doc.documentElement.scrollHeight : 0
+            );
+            if (height > 0) {
+                iframeRef.current.style.height = `${height + 20}px`;
+            }
         }
     };
 
@@ -101,10 +108,10 @@ const EmailSupplier = ({ lead }) => {
             setComposeData({ 
                 to: "",
                 subject: `Pricing Inquiry: Order/Lead #${lead?.order_no || lead?.lead_number || ''}`,
-                body: `Hi,\n\nPlease provide pricing for the following items regarding Job #${lead?.order_no}.\n\nRegards,`
+                body: `Hi,\n\nPlease provide pricing for the following items regarding Job #${lead?.order_no || ''}.\n\nRegards,`
             });
             setSelectedFiles([]);
-            fetchEmails(); 
+            fetchEmails(true); 
         } catch (error) {
             console.error("Send error:", error);
             if (error.response && error.response.status === 422) {
@@ -131,158 +138,201 @@ const EmailSupplier = ({ lead }) => {
     };
 
     return (
-        <div className="w-100 overflow-hidden d-flex flex-column rounded shadow-sm bg-white" style={{ minHeight: '350px', fontFamily: '"Google Sans", Roboto, Arial, sans-serif' }}>
+        <div className="w-100 overflow-hidden d-flex flex-column bg-white rounded-3 shadow-sm border" style={{ minHeight: '420px', maxHeight: '85vh', fontFamily: '"Google Sans", Roboto, Arial, sans-serif' }}>
             
-            {/* Header */}
-            <div className="d-flex align-items-center justify-content-between px-2 px-sm-3 py-2 border-bottom bg-white sticky-top flex-wrap gap-2">
-                <div className="d-flex align-items-center flex-grow-1 min-w-0">
+            {/* Top Action Bar */}
+            <div className="d-flex align-items-center justify-content-between px-4 py-3 border-bottom bg-light sticky-top flex-wrap gap-2">
+                <div className="d-flex align-items-center overflow-hidden">
                     {view !== 'list' && (
-                        <button className="btn btn-link text-dark p-1 me-1 me-sm-2 rounded-circle flex-shrink-0" onClick={() => setView('list')}>
-                            <i className="bi bi-arrow-left fs-5"></i>
+                        <button className="btn btn-light btn-sm rounded-circle me-3 text-secondary border shadow-none d-flex align-items-center justify-content-center" style={{ width: '32px', height: '32px' }} onClick={() => setView('list')} title="Back to list">
+                            <i className="bi bi-arrow-left fs-6"></i>
                         </button>
                     )}
-                    <span className="fw-medium text-secondary text-truncate" style={{ fontSize: '0.85rem' }}>
-                        {loading ? 'Refreshing...' : view === 'compose' ? 'New Message' : view === 'read' ? 'Supplier Conversation' : 'Supplier Messages'}
+                    <span className="fw-bold text-dark text-truncate" style={{ fontSize: '1rem' }}>
+                        {loading && emails.length === 0 ? 'Loading messages...' : view === 'compose' ? 'New Message to Supplier' : view === 'read' ? 'Supplier Conversation' : `Supplier Messages (${emails.length})`}
                     </span>
                     {view === 'list' && (
-                        <button className="btn btn-link text-muted p-0 ms-2 ms-sm-3 flex-shrink-0" onClick={fetchEmails} disabled={loading}>
-                            <i className={`bi bi-arrow-clockwise ${loading ? 'spin' : ''}`}></i>
+                        <button className="btn btn-light btn-sm rounded-circle ms-2 text-muted border-0 shadow-none" onClick={() => fetchEmails(false)} disabled={loading} title="Refresh">
+                            <i className={`bi bi-arrow-clockwise fs-6 ${loading ? 'spin' : ''}`}></i>
                         </button>
                     )}
                 </div>
                 {view === 'list' && (
-                    <button className="btn btn-primary rounded-pill px-3 py-1 shadow-sm d-flex align-items-center ms-auto" 
+                    <button className="btn btn-primary rounded-pill px-4 py-2 shadow-sm d-flex align-items-center ms-auto" 
                             onClick={() => setView('compose')} 
-                            style={{ fontSize: '0.8rem', fontWeight: '500', background: '#2b3a67', border: 'none' }}>
-                        <i className="bi bi-pencil me-1 me-sm-2"></i> <span>Compose</span>
+                            style={{ fontSize: '0.85rem', fontWeight: '600', background: '#2b3a67', border: 'none', transition: 'all 0.2s' }}>
+                        <i className="bi bi-pencil-square me-2"></i> <span>Compose</span>
                     </button>
                 )}
             </div>
 
-            {/* Main Body */}
-            <div className="flex-grow-1 overflow-auto supplier-email-body" style={{ maxHeight: '65vh', minHeight: '300px' }}>
+            {/* Scrollable Main Content */}
+            <div className={`flex-grow-1 overflow-auto ${view === 'read' ? 'overflow-y-auto' : ''}`} style={{ minHeight: '320px', maxHeight: 'calc(85vh - 65px)', backgroundColor: '#f8f9fa' }}>
                 {loading && emails.length === 0 ? (
-                    <div className="d-flex justify-content-center align-items-center h-100 p-5">
-                        <div className="spinner-border spinner-border-sm text-primary"></div>
+                    <div className="d-flex justify-content-center align-items-center h-100 py-5">
+                        <div className="spinner-border spinner-border-sm text-primary" role="status"></div>
                     </div>
                 ) : view === 'list' ? (
-                    <div className="mail-list">
+                    <div className="mail-list p-2">
                         {emails.length > 0 ? emails.map((msg) => {
                             const isFromAdmin = msg.sender === ADMIN_EMAIL;
+                            const isUnread = !msg.is_read && !isFromAdmin;
                             return (
                                 <div 
                                     key={msg.id} 
                                     onClick={() => { 
                                         setSelectedEmail(msg); 
                                         setView('read');
-                                        if (!msg.is_read && msg.sender !== ADMIN_EMAIL) {
+                                        if (isUnread) {
                                             markAsRead(msg.id);
                                         }
                                     }}
-                                    className={`d-flex align-items-center px-2 px-sm-3 py-2 py-sm-3 border-bottom cursor-pointer mail-item ${!msg.is_read && msg.sender !== ADMIN_EMAIL ? 'bg-white fw-bold shadow-sm' : 'bg-light-subtle'}`}
-                                    style={{ borderLeft: !msg.is_read && msg.sender !== ADMIN_EMAIL ? '4px solid #2b3a67' : 'none' }}
+                                    className={`d-flex align-items-center px-3 py-3 mb-2 rounded-3 border cursor-pointer mail-item transition-all bg-white ${isUnread ? 'fw-bold shadow-xs' : ''}`}
+                                    style={{ 
+                                        borderLeft: isUnread ? '4px solid #2b3a67' : '4px solid #dee2e6',
+                                        transition: 'transform 0.1s ease, box-shadow 0.1s ease'
+                                    }}
                                 >
-                                    <div className="rounded-circle text-white d-flex align-items-center justify-content-center me-2 me-sm-3 flex-shrink-0" 
-                                         style={{ width: '32px', height: '32px', fontSize: '12px', background: isFromAdmin ? '#34497e' : '#6c757d' }}>
+                                    <div className="rounded-circle text-white d-flex align-items-center justify-content-center me-3 flex-shrink-0 shadow-sm" 
+                                         style={{ width: '40px', height: '40px', fontSize: '14px', fontWeight: '600', background: isFromAdmin ? '#2b3a67' : '#6c757d' }}>
                                         {isFromAdmin ? 'Me' : 'S'}
                                     </div>
-                                    <div className="flex-grow-1 text-truncate pe-1 pe-sm-2 min-w-0">
-                                        <div className="d-flex justify-content-between align-items-center gap-1">
-                                            <span className="text-truncate" style={{ fontSize: '0.85rem' }}>{msg.sender}</span>
-                                            <span className="text-muted small fw-normal flex-shrink-0" style={{ fontSize: '0.75rem' }}>
-                                                {new Date(msg.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+                                    <div className="flex-grow-1 text-truncate pe-2">
+                                        <div className="d-flex justify-content-between align-items-center mb-1">
+                                            <span className={`text-truncate ${isUnread ? 'text-dark fw-bold' : 'text-secondary'}`} style={{ fontSize: '0.9rem' }}>
+                                                {isFromAdmin ? `To: ${msg.receiver}` : msg.sender}
+                                            </span>
+                                            <span className="text-muted fw-normal ms-2 flex-shrink-0 small" style={{ fontSize: '0.75rem' }}>
+                                                {new Date(msg.created_at).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}
                                             </span>
                                         </div>
-                                        <div className="text-truncate" style={{ fontSize: '0.8rem', color: '#5f6368' }}>
+                                        <div className="text-truncate text-dark mb-1" style={{ fontSize: '0.9rem', fontWeight: isUnread ? '700' : '500' }}>
                                             {msg.subject}
                                         </div>
+                                        <div className="text-truncate text-muted" style={{ fontSize: '0.8rem' }}>
+                                            {msg.text_body || msg.html_body?.replace(/<[^>]*>?/gm, '')}
+                                        </div>
                                     </div>
-                                    {msg.attachments_count > 0 && <i className="bi bi-paperclip text-muted ms-1 flex-shrink-0"></i>}
+                                    {msg.attachments_count > 0 && (
+                                        <span className="badge bg-light text-secondary border p-2 rounded-pill ms-2">
+                                            <i className="bi bi-paperclip"></i>
+                                        </span>
+                                    )}
                                 </div>
                             );
                         }) : (
-                            <div className="text-center p-4 p-sm-5 text-muted small">No email history found. Click 'Compose' to send a new inquiry.</div>
+                            <div className="text-center p-5 text-muted bg-white rounded-3 border">
+                                <i className="bi bi-inbox fs-1 text-black-50 d-block mb-2"></i>
+                                <p className="small mb-0">No email history found with supplier. Click 'Compose' to send a new inquiry.</p>
+                            </div>
                         )}
                     </div>
                 ) : view === 'read' ? (
-                    <div className="p-2 p-sm-4 animate-in">
-                        <h6 className="mb-3 text-dark fw-bold text-break fs-6 fs-sm-5">{selectedEmail.subject}</h6>
-                        <div className="d-flex align-items-start mb-3 gap-2">
-                            <div className="rounded-circle bg-secondary text-white d-flex align-items-center justify-content-center flex-shrink-0" style={{ width: '36px', height: '36px', fontSize: '14px' }}>
-                                {selectedEmail.sender === ADMIN_EMAIL ? 'M' : 'S'}
-                            </div>
-                            <div className="flex-grow-1 min-w-0">
-                                <div className="small text-truncate">
-                                    <strong>{selectedEmail.sender === ADMIN_EMAIL ? 'Admin' : 'Supplier'}</strong> 
-                                    <span className="text-muted ms-1 text-break">&lt;{selectedEmail.sender}&gt;</span>
+                    <div className="p-3 p-md-4 animate-in">
+                        <div className="card border-0 shadow-sm mb-4 rounded-3 bg-white">
+                            <div className="card-body p-4">
+                                <h4 className="mb-3 text-dark fw-bold text-break fs-5">{selectedEmail.subject}</h4>
+                                <div className="d-flex align-items-center mb-4 flex-wrap gap-2 pb-3 border-bottom">
+                                    <div className="rounded-circle text-white d-flex align-items-center justify-content-center me-3 flex-shrink-0 shadow-sm" style={{ width: '42px', height: '42px', fontSize: '15px', fontWeight: '600', background: selectedEmail.sender === ADMIN_EMAIL ? '#2b3a67' : '#6c757d' }}>
+                                        {selectedEmail.sender === ADMIN_EMAIL ? 'M' : 'S'}
+                                    </div>
+                                    <div className="flex-grow-1 min-w-0">
+                                        <div className="small text-truncate">
+                                            <strong className="text-dark fs-6">{selectedEmail.sender === ADMIN_EMAIL ? 'Me' : selectedEmail.sender}</strong> 
+                                            <span className="text-muted ms-2 text-break small">&lt;{selectedEmail.sender}&gt;</span>
+                                        </div>
+                                        <div className="text-muted small" style={{ fontSize: '0.8rem' }}>to {selectedEmail.receiver === ADMIN_EMAIL ? 'me' : selectedEmail.receiver}</div>
+                                    </div>
+                                    <div className="text-muted small ms-auto text-end" style={{ fontSize: '0.8rem' }}>
+                                        {new Date(selectedEmail.created_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}
+                                    </div>
                                 </div>
-                                <div className="text-muted small text-truncate">to {selectedEmail.receiver === ADMIN_EMAIL ? 'me' : selectedEmail.receiver}</div>
-                                <div className="text-muted small" style={{ fontSize: '0.75rem' }}>{new Date(selectedEmail.created_at).toLocaleString()}</div>
+                                
+                                <div className="pt-2 w-100 overflow-hidden email-body-container">
+                                    <iframe
+                                        ref={iframeRef}
+                                        key={selectedEmail?.id}
+                                        title="email-content"
+                                        srcDoc={`
+                                            <!DOCTYPE html>
+                                            <html>
+                                                <head>
+                                                    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+                                                    <base target="_blank">
+                                                    <style>
+                                                        html, body { margin: 0; padding: 0; font-family: 'Google Sans', Roboto, sans-serif; color: #202124; font-size: 14px; word-wrap: break-word; overflow-x: hidden; line-height: 1.5; }
+                                                        img { max-width: 100% !important; height: auto !important; }
+                                                        table { max-width: 100% !important; }
+                                                    </style>
+                                                </head>
+                                                <body>
+                                                    <div id="email-body-content">
+                                                        ${selectedEmail?.html_body || selectedEmail?.body || ''}
+                                                    </div>
+                                                    <script>
+                                                        function sendHeight() {
+                                                            var height = document.body.scrollHeight || document.documentElement.scrollHeight;
+                                                            window.parent.postMessage({ frameHeight: height }, '*');
+                                                        }
+                                                        window.onload = sendHeight;
+                                                        if (window.ResizeObserver) {
+                                                            new ResizeObserver(sendHeight).observe(document.body);
+                                                        }
+                                                    </script>
+                                                </body>
+                                            </html>
+                                        `}
+                                        onLoad={handleIframeLoad}
+                                        scrolling="no"
+                                        style={{
+                                            width: '100%',
+                                            border: 'none',
+                                            overflow: 'hidden',
+                                            display: 'block',
+                                            minHeight: '120px'
+                                        }}
+                                    />
+                                </div>
+                                
+                                {selectedEmail.attachments?.length > 0 && (
+                                    <div className="mt-4 pt-3 border-top">
+                                        <p className="small fw-bold mb-2 text-secondary"><i className="bi bi-paperclip me-1"></i> Attachments ({selectedEmail.attachments.length}):</p>
+                                        <div className="d-flex flex-wrap gap-2">
+                                            {selectedEmail.attachments.map(file => (
+                                                <a 
+                                                    key={file.id} 
+                                                    href={`${import.meta.env.VITE_STORAGE_URL}/${file.file_path}`} 
+                                                    target="_blank" 
+                                                    rel="noreferrer" 
+                                                    className="btn btn-sm btn-light border d-flex align-items-center text-truncate px-3 py-2 rounded-2 shadow-xs text-dark"
+                                                >
+                                                    <i className="bi bi-file-earmark-text text-primary me-2 fs-5"></i> 
+                                                    <span className="text-truncate fw-medium" style={{ maxWidth: '180px' }}>
+                                                        {file.file_name}
+                                                    </span>
+                                                </a>
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
                             </div>
                         </div>
-                        
-                        <div className="pt-2 border-top w-100">
-                            <iframe
-                                ref={iframeRef}
-                                title="email-content"
-                                srcDoc={`
-                                    <html>
-                                        <head>
-                                            <meta name="viewport" content="width=device-width, initial-scale=1.0">
-                                            <base target="_blank">
-                                            <style>
-                                                body { margin: 0; font-family: sans-serif; padding: 5px; word-wrap: break-word; font-size: 14px; }
-                                                img { max-width: 100%; height: auto; }
-                                                pre { white-space: pre-wrap; font-family: sans-serif; word-break: break-all; }
-                                            </style>
-                                        </head>
-                                        <body>
-                                            ${selectedEmail.html_body || `<pre>${selectedEmail.text_body}</pre>`}
-                                        </body>
-                                    </html>
-                                `}
-                                onLoad={handleIframeLoad}
-                                scrolling="no"
-                                style={{ width: '100%', border: 'none', overflow: 'hidden', display: 'block', minHeight: '150px' }}
-                            />
-                        </div>
-                        
-                        {selectedEmail.attachments?.length > 0 && (
-                            <div className="mt-3 pt-3 border-top">
-                                <p className="small fw-bold mb-2">Attachments:</p>
-                                <div className="d-flex flex-wrap gap-2">
-                                    {selectedEmail.attachments.map(file => (
-                                        <a 
-                                            key={file.id} 
-                                            href={`${import.meta.env.VITE_STORAGE_URL}/${file.file_path}`} 
-                                            target="_blank" 
-                                            rel="noreferrer" 
-                                            className="btn btn-sm btn-outline-secondary d-flex align-items-center max-w-100"
-                                        >
-                                            <i className="bi bi-file-earmark-arrow-down me-1 flex-shrink-0"></i> 
-                                            <span className="text-truncate" style={{ maxWidth: '140px' }}>
-                                                {file.file_name}
-                                            </span>
-                                        </a>
-                                    ))}
-                                </div>
-                            </div>
-                        )}
                     </div>
                 ) : (
                     /* Compose View */
-                    <div className="p-2 p-sm-3 animate-in">
-                        <div className="border rounded shadow-sm bg-white overflow-hidden">
-                            <div className="text-white p-2 d-flex justify-content-between align-items-center rounded-top" style={{backgroundColor: '#2b3a67'}}>
-                                <span className="small ps-1 ps-sm-2 text-truncate">New Message to supplier</span>
-                                <button className="btn btn-sm btn-link text-white py-0 px-1" onClick={() => setView('list')}><i className="bi bi-x-lg"></i></button>
+                    <div className="p-3 p-md-4 animate-in">
+                        <div className="card border-0 shadow-sm bg-white rounded-3 overflow-hidden">
+                            <div className="p-3 px-4 bg-light border-bottom d-flex justify-content-between align-items-center">
+                                <span className="fw-bold small text-dark"><i className="bi bi-pencil-square me-2 text-primary"></i> New Message to Supplier</span>
+                                <button className="btn btn-sm btn-light rounded-circle text-dark p-1 shadow-none" onClick={() => setView('list')}><i className="bi bi-x-lg"></i></button>
                             </div>
-
-                            <div className="p-2 p-sm-3">
+                            
+                            <div className="p-4">
                                 {/* Supplier Dropdown */}
-                                <div className="mb-2">
+                                <div className="mb-3">
+                                    <label className="form-label text-muted small fw-medium mb-1">Select Supplier:</label>
                                     <select 
-                                        className="form-select border-0 border-bottom rounded-0 px-1 small shadow-none"
+                                        className="form-select border rounded-3 p-2 px-3 small shadow-none"
                                         value={composeData.to}
                                         onChange={(e) => setComposeData({...composeData, to: e.target.value})}
                                         disabled={suppliersLoading}
@@ -295,10 +345,11 @@ const EmailSupplier = ({ lead }) => {
                                 </div>
                                 
                                 {/* Subject Input */}
-                                <div className="mb-2">
+                                <div className="mb-3">
+                                    <label className="form-label text-muted small fw-medium mb-1">Subject:</label>
                                     <input 
                                         type="text" 
-                                        className="form-control border-0 border-bottom rounded-0 px-1 small shadow-none" 
+                                        className="form-control border rounded-3 p-2 px-3 small shadow-none" 
                                         placeholder="Subject" 
                                         value={composeData.subject}
                                         onChange={(e) => setComposeData({...composeData, subject: e.target.value})}
@@ -306,34 +357,37 @@ const EmailSupplier = ({ lead }) => {
                                 </div>
                                 
                                 {/* Body Input */}
-                                <textarea 
-                                    rows="8" 
-                                    className="form-control border rounded-3 p-2 p-sm-3 small shadow-none mt-2" 
-                                    placeholder="Write your message or paste item details..." 
-                                    style={{ resize: 'vertical', minHeight: '120px', backgroundColor: '#f8f9fa' }}
-                                    value={composeData.body}
-                                    onChange={(e) => setComposeData({...composeData, body: e.target.value})}
-                                ></textarea>
+                                <div className="mb-3">
+                                    <label className="form-label text-muted small fw-medium mb-1">Message Body:</label>
+                                    <textarea 
+                                        rows="7" 
+                                        className="form-control border rounded-3 p-3 small shadow-none" 
+                                        placeholder="Write your message or paste item details..." 
+                                        style={{ resize: 'vertical', minHeight: '130px' }}
+                                        value={composeData.body}
+                                        onChange={(e) => setComposeData({...composeData, body: e.target.value})}
+                                    ></textarea>
+                                </div>
 
-                                {/* Attachments List */}
+                                {/* Attachments Preview */}
                                 {selectedFiles.length > 0 && (
-                                    <div className="mt-2 p-2 bg-light border rounded-3 d-flex flex-wrap gap-2">
+                                    <div className="mb-3 p-3 bg-light border rounded-3 d-flex flex-wrap gap-2">
                                         {selectedFiles.map((file, idx) => (
-                                            <div key={idx} className="badge bg-secondary d-flex align-items-center gap-1 p-2 fw-normal max-w-100" style={{ fontSize: '0.75rem' }}>
-                                                <i className="bi bi-paperclip flex-shrink-0"></i> 
-                                                <span className="text-truncate" style={{ maxWidth: '100px' }}>{file.name}</span>
-                                                <i className="bi bi-x-circle cursor-pointer ms-1 text-white-50 flex-shrink-0" onClick={() => removeFile(idx)}></i>
+                                            <div key={idx} className="badge bg-white text-dark border d-flex align-items-center gap-2 p-2 fw-normal rounded-2 shadow-xs" style={{ fontSize: '0.8rem' }}>
+                                                <i className="bi bi-paperclip text-primary"></i> 
+                                                <span className="text-truncate" style={{ maxWidth: '140px' }}>{file.name}</span>
+                                                <i className="bi bi-x-circle cursor-pointer text-danger" onClick={() => removeFile(idx)}></i>
                                             </div>
                                         ))}
                                     </div>
                                 )}
 
                                 {/* Action Buttons */}
-                                <div className="mt-3 pt-2 border-top d-flex flex-wrap gap-2 align-items-center justify-content-between">
+                                <div className="pt-3 border-top d-flex gap-2 align-items-center justify-content-between">
                                     <div className="d-flex align-items-center gap-2">
                                         <button 
-                                            className="btn text-white btn-sm px-3 px-sm-4 rounded-pill shadow-sm d-flex align-items-center gap-1 gap-sm-2" 
-                                            style={{backgroundColor: '#2b3a67'}}
+                                            className="btn text-white btn-sm px-4 py-2 rounded-pill shadow-sm fw-semibold d-flex align-items-center gap-2" 
+                                            style={{backgroundColor: '#2b3a67', border: 'none'}}
                                             onClick={handleSendEmail} 
                                             disabled={sending}
                                         >
@@ -351,13 +405,13 @@ const EmailSupplier = ({ lead }) => {
                                         </button>
 
                                         <input type="file" multiple className="d-none" ref={fileInputRef} onChange={handleFileChange} accept="image/*,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
-                                        <button className="btn btn-outline-secondary btn-sm rounded-circle d-flex align-items-center justify-content-center" style={{ width: '32px', height: '32px' }} onClick={() => fileInputRef.current.click()} title="Attach Files">
-                                            <i className="bi bi-paperclip"></i>
+                                        <button className="btn btn-light btn-sm rounded-circle border text-secondary d-flex align-items-center justify-content-center" style={{ width: '36px', height: '36px' }} onClick={() => fileInputRef.current.click()} title="Attach Files">
+                                            <i className="bi bi-paperclip fs-6"></i>
                                         </button>
                                     </div>
 
-                                    <button className="btn btn-light btn-sm rounded-pill text-danger px-2 px-sm-3 ms-auto" onClick={() => {setView('list'); setSelectedFiles([]);}} title="Discard">
-                                        <i className="bi bi-trash me-1"></i> Discard
+                                    <button className="btn btn-light btn-sm rounded-circle text-danger border d-flex align-items-center justify-content-center" style={{ width: '36px', height: '36px' }} onClick={() => {setView('list'); setSelectedFiles([]);}} title="Discard">
+                                        <i className="bi bi-trash fs-6"></i>
                                     </button>
                                 </div>
                             </div>
@@ -367,23 +421,14 @@ const EmailSupplier = ({ lead }) => {
             </div>
 
             <style>{`
-                .mail-item:hover { background-color: #f2f5f7 !important; cursor: pointer; }
+                .mail-item:hover { background-color: #f1f3f5 !important; transform: translateY(-1px); box-shadow: 0 2px 5px rgba(0,0,0,0.03); }
                 .animate-in { animation: fadeIn 0.15s ease-in-out; }
-                @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+                @keyframes fadeIn { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
                 .spin { animation: spin 1s linear infinite; display: inline-block; }
                 @keyframes spin { 100% { transform: rotate(360deg); } }
-                .supplier-email-body::-webkit-scrollbar { width: 5px; }
-                .supplier-email-body::-webkit-scrollbar-thumb { background: #ccc; border-radius: 10px; }
-                
-                .bi { vertical-align: -.125em; }
-                .min-w-0 { min-width: 0 !important; }
-                .max-w-100 { max-width: 100% !important; }
-                .cursor-pointer { cursor: pointer; }
-
-                .form-select {
-                    background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23343a40' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e");
-                    background-size: 10px 10px;
-                }
+                .overflow-y-auto::-webkit-scrollbar, .overflow-auto::-webkit-scrollbar { width: 6px; height: 6px; }
+                .overflow-y-auto::-webkit-scrollbar-track, .overflow-auto::-webkit-scrollbar-track { background: #f1f1f1; }
+                .overflow-y-auto::-webkit-scrollbar-thumb, .overflow-auto::-webkit-scrollbar-thumb { background: #ced4da; border-radius: 10px; }
             `}</style>
         </div>
     );

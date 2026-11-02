@@ -92,11 +92,46 @@ const GlazierSchedule = () => {
             const rawList = Array.isArray(rawData) ? rawData : Object.values(rawData).flat();
 
             const formatted = rawList.map(item => {
-                const gjob = item.lead?.gjob || item.gjob || {};
+                const lead = item.lead || {};
+                const gjob = lead.gjob || item.gjob || {};
                 
                 const isActualJob = gjob.status === 'job' || item.type === 'job' || !!gjob.id;
                 const jobId = isActualJob ? (gjob.id || item.job_id) : null;
-                const leadId = item.lead_id || item.lead?.id;
+                const leadId = item.lead_id || lead.id;
+
+                // ----------------------------------------------------
+                // Dynamic Glazier Extraction (Matching Admin Calendar)
+                // ----------------------------------------------------
+                const glazierNamesList = [];
+
+                if (item.glazier?.name) {
+                    glazierNamesList.push(item.glazier.name);
+                } else if (item.glazier_name) {
+                    glazierNamesList.push(item.glazier_name);
+                }
+
+                if (Array.isArray(gjob.glaziers) && gjob.glaziers.length > 0) {
+                    gjob.glaziers.forEach(g => { if (g?.name) glazierNamesList.push(g.name); });
+                }
+
+                if (Array.isArray(lead.glaziers) && lead.glaziers.length > 0) {
+                    lead.glaziers.forEach(g => { if (g?.name) glazierNamesList.push(g.name); });
+                }
+
+                if (gjob.glazier?.name) {
+                    glazierNamesList.push(gjob.glazier.name);
+                }
+
+                if (lead.glazier?.name) {
+                    glazierNamesList.push(lead.glazier.name);
+                }
+
+                if (item.tech_name) {
+                    glazierNamesList.push(item.tech_name);
+                }
+
+                const uniqueGlaziers = [...new Set(glazierNamesList.filter(Boolean))];
+                const glazierDisplay = uniqueGlaziers.length > 0 ? uniqueGlaziers.join(', ') : 'Unassigned';
 
                 return {
                     id: item.id,
@@ -106,13 +141,14 @@ const GlazierSchedule = () => {
                     extendedProps: {
                         type: item.type || 'appointment',
                         description: item.description,
-                        client: item.lead?.client_name || 'Walking Customer',
-                        lead_number: item.lead?.lead_number || 'N/A',
-                        job_number: gjob.job_number || item.job_number || item.lead?.lead_number || 'N/A',
+                        client: lead.client_name || 'Walking Customer',
+                        lead_number: lead.lead_number || 'N/A',
+                        job_number: gjob.job_number || item.job_number || lead.lead_number || 'N/A',
                         icon: item.icon || (item.type === 'site_visit' ? 'bi-geo-alt' : 'bi-calendar-event'),
                         jobId: jobId,
                         leadId: leadId,
-                        status: item.status
+                        status: item.status,
+                        glazier: glazierDisplay // 👈 Added glazier names here
                     }
                 };
             });
@@ -240,7 +276,7 @@ const GlazierSchedule = () => {
                     height="auto"
                     eventClick={handleEventClick}
                     eventContent={(info) => {
-                        const { type, client, lead_number, job_number, description, icon, jobId } = info.event.extendedProps;
+                        const { type, client, lead_number, job_number, description, icon, jobId, glazier } = info.event.extendedProps;
                         const isSiteVisit = type === 'site_visit';
                         
                         const themeColor = isSiteVisit ? '#2ecc71' : '#4facfe';
@@ -279,12 +315,19 @@ const GlazierSchedule = () => {
                                     </div>
                                 )}
 
-                                {/* Single Footer Client & ID */}
+                                {/* Footer Client, Glazier & ID */}
                                 <div className="event-footer">
                                     <div className="text-truncate d-flex align-items-center mb-1" style={{ fontSize: '9.5px', color: '#444', lineHeight: '1.1' }}>
                                         <i className="bi bi-person-fill me-1 flex-shrink-0" style={{ fontSize: '9.5px' }}></i>
                                         <span className="text-truncate">{client}</span>
                                     </div>
+
+                                    {/* 👈 Displaying Glaziers List Here */}
+                                    <div className="text-truncate d-flex align-items-center mb-1 text-muted" style={{ fontSize: '9.5px', lineHeight: '1.1' }}>
+                                        <i className="bi bi-people me-1 flex-shrink-0" style={{ fontSize: '9.5px' }}></i>
+                                        <span className="text-truncate">{glazier}</span>
+                                    </div>
+
                                     <div className="fw-bold d-flex align-items-center text-truncate" style={{ fontSize: '9.5px', color: themeColor, lineHeight: '1.1' }}>
                                         {jobId ? (
                                             <span className="text-truncate d-flex align-items-center">

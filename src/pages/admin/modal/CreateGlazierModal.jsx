@@ -7,6 +7,7 @@ const CreateGlazierModal = ({ show, onClose, onGlazierCreated, selectedData }) =
     const [formData, setFormData] = useState({ 
         name: '', 
         email: '', 
+        phone: '', 
         password: 'password123' 
     });
 
@@ -16,11 +17,12 @@ const CreateGlazierModal = ({ show, onClose, onGlazierCreated, selectedData }) =
             setFormData({
                 name: selectedData.name || '',
                 email: selectedData.email || '',
+                phone: selectedData.phone || '',
                 password: '' // Edit ke waqt password khali chor sakte hain
             });
         } else {
             // Create mode ke liye reset
-            setFormData({ name: '', email: '', password: 'password123' });
+            setFormData({ name: '', email: '', phone: '', password: 'password123' });
         }
     }, [selectedData, show]);
 
@@ -32,7 +34,6 @@ const CreateGlazierModal = ({ show, onClose, onGlazierCreated, selectedData }) =
         try {
             if (selectedData) {
                 // EDIT LOGIC (PUT Request)
-                // Note: Agar aapka route /users/id hai toh wo use karein
                 await api.put(`/users/${selectedData.id}`, formData);
                 notify.success("Glazier updated successfully! 📝");
             } else {
@@ -85,6 +86,16 @@ const CreateGlazierModal = ({ show, onClose, onGlazierCreated, selectedData }) =
                                     placeholder="mike@example.com"
                                 />
                             </div>
+                            <div className="mb-3">
+                                <label className="form-label small fw-bold text-muted">PHONE NUMBER</label>
+                                <input 
+                                    type="text" 
+                                    className="form-control bg-light border-0 shadow-none py-2" 
+                                    value={formData.phone}
+                                    onChange={(e) => setFormData({...formData, phone: e.target.value})}
+                                    placeholder="e.g. +1 (555) 000-0000"
+                                />
+                            </div>
 
                             {/* Password field sirf naye user ke liye dikhayein ya optional rakhein */}
                             {!selectedData ? (
@@ -93,7 +104,7 @@ const CreateGlazierModal = ({ show, onClose, onGlazierCreated, selectedData }) =
                                     <code className="fw-bold text-dark">password123</code>
                                 </div>
                             ) : (
-                                <small className="text-muted italic">Leave password blank to keep current one.</small>
+                                <small className="text-muted italic"></small>
                             )}
                         </div>
                         <div className="modal-footer border-0 p-4 pt-0">

@@ -7,7 +7,6 @@ const DetailsTab = ({ order, onUpdate }) => {
     const [currentStatus, setCurrentStatus] = useState(order?.work_status || 'pending');
     const [currentProgress, setCurrentProgress] = useState(order?.progress || 0);
     const [isUpdating, setIsUpdating] = useState(false);
-    const [activities, setActivities] = useState(order?.activities || []);
 
     // Checklist state
     const [checklist, setChecklist] = useState([
@@ -30,11 +29,9 @@ const DetailsTab = ({ order, onUpdate }) => {
         if (order) {
             setCurrentStatus(order.work_status || 'pending');
             setCurrentProgress(order.progress || 0);
-            setActivities(order.activities || []);
             
             // Checklist data sync from DB
             if (order.checklist_data) {
-                // Laravel casts array automatically, but sometimes it comes as string
                 const savedData = typeof order.checklist_data === 'string' 
                     ? JSON.parse(order.checklist_data) 
                     : order.checklist_data;
@@ -76,11 +73,10 @@ const DetailsTab = ({ order, onUpdate }) => {
         if (isUpdating) return;
         setIsUpdating(true);
         try {
-            // Direct array bhej rahe hain kyunke backend par casts use ho raha hai
             const response = await api.put(`/jobs/${order.id}`, {
                 work_status: newStatus,
                 progress: newProgress,
-                checklist_data: updatedChecklist // Direct Array
+                checklist_data: updatedChecklist
             });
 
             if (response.data) {
@@ -113,7 +109,6 @@ const DetailsTab = ({ order, onUpdate }) => {
         
         setCurrentStatus(newStatus);
         
-        // Pass essential data to backend
         handleUpdate(newStatus, newProgress, updated);
     };
 
@@ -125,20 +120,38 @@ const DetailsTab = ({ order, onUpdate }) => {
 
     const categories = [...new Set(checklist.map(item => item.category))];
 
+    // Address Fallback Strategy: Job Address -> Primary Address -> Job's Own Address -> Fallback
+    const jobAddress = order.lead?.job_address || order.lead?.address || order.job_address || null;
+
+    // Glaziers Array Fallback Strategy
+    const assignedGlaziers = (order.glaziers && order.glaziers.length > 0) 
+        ? order.glaziers 
+        : (order.glazier ? [order.glazier] : []);
+
     return (
         <div className="row g-4">
             <div className="col-md-8">
-              <div className="card border-0 shadow-sm p-4 mb-4" style={{ borderRadius: '12px' }}>
+                <div className="card border-0 shadow-sm p-4 mb-4" style={{ borderRadius: '12px' }}>
                     <h6 className="fw-bold mb-4">Job Information</h6>
                     <div className="row g-4">
+                        
+                        {/* MULTIPLE ASSIGNED GLAZIERS */}
                         <div className="col-md-6">
                             <label className="text-muted small d-block mb-1">ASSIGNED TO</label>
-                            <div className="d-flex align-items-center">
-                                <div className="bg-primary text-white rounded-circle me-2 d-flex align-items-center justify-content-center fw-bold" 
-                                     style={{ width: '32px', height: '32px', fontSize: '10px' }}>
-                                    {getInitials(order.glazier?.name)}
-                                </div>
-                                <span className="fw-bold small">{order.glazier?.name || 'Unassigned'}</span>
+                            <div className="d-flex align-items-center flex-wrap gap-2">
+                                {assignedGlaziers.length > 0 ? (
+                                    assignedGlaziers.map((glz) => (
+                                        <div key={glz.id} className="d-flex align-items-center bg-light px-2 py-1 rounded-pill border">
+                                            <div className="bg-primary text-white rounded-circle me-1 d-flex align-items-center justify-content-center fw-bold" 
+                                                 style={{ width: '24px', height: '24px', fontSize: '9px' }}>
+                                                {getInitials(glz.name)}
+                                            </div>
+                                            <span className="fw-bold small me-1">{glz.name}</span>
+                                        </div>
+                                    ))
+                                ) : (
+                                    <span className="text-muted small fw-bold">Unassigned</span>
+                                )}
                             </div>
                         </div>
 
@@ -231,15 +244,16 @@ const DetailsTab = ({ order, onUpdate }) => {
                 </div>
             </div>
 
+            {/* LOCATION & CONTACT SECTION */}
             <div className="col-md-4">
                 <div className="card border-0 shadow-sm p-4 mb-4" style={{ borderRadius: '12px' }}>
                     <h6 className="fw-bold mb-3">Location</h6>
-                    <p className="small text-muted mb-3">{order.lead?.job_address || 'No address available'}</p>
-                    {order.lead?.job_address && (
+                    <p className="small text-muted mb-3">{jobAddress || 'No address available'}</p>
+                    {jobAddress && (
                         <div className="rounded overflow-hidden shadow-sm" style={{ height: '200px', border: '1px solid #eee' }}>
                             <iframe
                                 title="Work Order Location" width="100%" height="100%" frameBorder="0"
-                                src={`https://maps.google.com/maps?q=${encodeURIComponent(order.lead.job_address)}&t=&z=15&ie=UTF8&iwloc=&output=embed`}
+                                src={`https://maps.google.com/maps?q=${encodeURIComponent(jobAddress)}&t=&z=15&ie=UTF8&iwloc=&output=embed`}
                                 allowFullScreen
                             ></iframe>
                         </div>

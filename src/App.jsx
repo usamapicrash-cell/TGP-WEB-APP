@@ -14,6 +14,7 @@ import ExecutiveLayout from './layouts/ExecutiveLayout';
 
 // Pages
 import Login from './components/Login';
+import ResetPassword from './components/ResetPassword';
 
 // Admin Pages
 import AdminDashboard from './pages/admin/Dashboard';
@@ -72,6 +73,7 @@ function App() {
       <GlobalCallWidget />
       <Routes>
         <Route path="/login" element={<PageTitle title="Login"><Login /></PageTitle>} />
+        <Route path="/reset-password" element={<PageTitle title="Reset Password"><ResetPassword /></PageTitle>} />  
         <Route path="/" element={<Navigate to="/login" replace />} />
 
         {/* --- 1. Executive PANEL --- */}

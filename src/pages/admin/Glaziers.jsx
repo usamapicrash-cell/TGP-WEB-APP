@@ -48,9 +48,22 @@ const Glaziers = () => {
         }
     };
 
+    const handleResetPassword = async (id, name) => {
+        if (window.confirm(`Send password reset instructions to ${name}?`)) {
+            try {
+                // Adjust endpoint based on your backend API route for password resets
+                await api.post(`/users/${id}/reset-password`);
+                notify.success(`Password reset instructions sent to ${name}`);
+            } catch (err) {
+                notify.error("Failed to send reset password request");
+            }
+        }
+    };
+
     const filteredGlaziers = glaziers.filter(g => 
         g.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
-        g.email.toLowerCase().includes(searchTerm.toLowerCase())
+        g.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        (g.phone && g.phone.toLowerCase().includes(searchTerm.toLowerCase()))
     );
 
     return (
@@ -85,7 +98,7 @@ const Glaziers = () => {
                         <input 
                             type="text" 
                             className="form-control ps-4 border-0 shadow-sm" 
-                            placeholder="Search by name or email..." 
+                            placeholder="Search by name, email, or phone..." 
                             style={{ borderRadius: '10px', height: '45px' }}
                             value={searchTerm}
                             onChange={(e) => setSearchTerm(e.target.value)}
@@ -109,6 +122,7 @@ const Glaziers = () => {
                                 <tr>
                                     <th className="ps-4 py-3 border-0 small fw-bold text-muted">NAME</th>
                                     <th className="py-3 border-0 small fw-bold text-muted">EMAIL</th>
+                                    <th className="py-3 border-0 small fw-bold text-muted">PHONE</th>
                                     <th className="py-3 border-0 small fw-bold text-muted">JOINED DATE</th>
                                     <th className="py-3 border-0 text-end pe-4 small fw-bold text-muted">ACTIONS</th>
                                 </tr>
@@ -116,7 +130,7 @@ const Glaziers = () => {
                             <tbody>
                                 {loading ? (
                                     <tr>
-                                        <td colSpan="4" className="text-center py-5">
+                                        <td colSpan="5" className="text-center py-5">
                                             <div className="spinner-border spinner-border-sm text-primary me-2" role="status"></div>
                                             <span className="text-muted">Loading glaziers...</span>
                                         </td>
@@ -129,7 +143,7 @@ const Glaziers = () => {
                                                 <div className="d-flex align-items-center justify-content-between justify-content-md-start">
                                                     <div className="d-flex align-items-center">
                                                         <div className="bg-primary-subtle text-primary rounded-circle d-flex align-items-center justify-content-center fw-bold me-3 flex-shrink-0" style={{ width: '38px', height: '38px', fontSize: '0.8rem' }}>
-                                                            {glazier.name.split(' ').map(n => n[0]).join('')}
+                                                            {glazier.name ? glazier.name.split(' ').map(n => n[0]).join('') : 'G'}
                                                         </div>
                                                         <span className="fw-semibold text-dark">{glazier.name}</span>
                                                     </div>
@@ -143,6 +157,11 @@ const Glaziers = () => {
                                                             <li>
                                                                 <button className="dropdown-item rounded-2 py-2 small d-flex align-items-center gap-2" onClick={() => handleEditClick(glazier)}>
                                                                     <i className="bi bi-pencil text-primary"></i> Edit Glazier
+                                                                </button>
+                                                            </li>
+                                                            <li>
+                                                                <button className="dropdown-item rounded-2 py-2 small d-flex align-items-center gap-2" onClick={() => handleResetPassword(glazier.id, glazier.name)}>
+                                                                    <i className="bi bi-key text-warning"></i> Reset Password
                                                                 </button>
                                                             </li>
                                                             <li><hr className="dropdown-divider" /></li>
@@ -162,10 +181,16 @@ const Glaziers = () => {
                                                 {glazier.email}
                                             </td>
 
+                                            {/* Phone Number */}
+                                            <td className="text-muted border-0 border-md-bottom py-1 py-md-3 small ps-0 ps-md-2">
+                                                <span className="d-md-none fw-bold me-2 text-dark">Phone:</span>
+                                                {glazier.phone || 'N/A'}
+                                            </td>
+
                                             {/* Joined Date */}
                                             <td className="text-muted border-0 border-md-bottom py-1 py-md-3 small ps-0 ps-md-2">
                                                 <span className="d-md-none fw-bold me-2 text-dark">Joined:</span>
-                                                {new Date(glazier.created_at).toLocaleDateString('en-GB')}
+                                                {glazier.created_at ? new Date(glazier.created_at).toLocaleDateString('en-GB') : 'N/A'}
                                             </td>
 
                                             {/* Desktop Actions */}
@@ -178,6 +203,11 @@ const Glaziers = () => {
                                                         <li>
                                                             <button className="dropdown-item rounded-2 py-2 small d-flex align-items-center gap-2" onClick={() => handleEditClick(glazier)}>
                                                                 <i className="bi bi-pencil text-primary"></i> Edit Glazier
+                                                            </button>
+                                                        </li>
+                                                        <li>
+                                                            <button className="dropdown-item rounded-2 py-2 small d-flex align-items-center gap-2" onClick={() => handleResetPassword(glazier.id, glazier.name)}>
+                                                                <i className="bi bi-key text-warning"></i> Reset Password
                                                             </button>
                                                         </li>
                                                         <li><hr className="dropdown-divider" /></li>
@@ -193,7 +223,7 @@ const Glaziers = () => {
                                     ))
                                 ) : (
                                     <tr>
-                                        <td colSpan="4" className="text-center py-5 text-muted">
+                                        <td colSpan="5" className="text-center py-5 text-muted">
                                             <i className="bi bi-people fs-2 d-block mb-2"></i>
                                             No glaziers found.
                                         </td>

@@ -2,17 +2,20 @@ import React, { useState, useEffect, useRef } from 'react';
 import api from '../../../../api/axios';
 import EmailCustomer from './EmailCustomer';
 import EmailSupplier from './EmailSupplier';
-import { Modal, Spinner } from 'react-bootstrap';
+import { Modal } from 'react-bootstrap';
 import { ReactSketchCanvas } from 'react-sketch-canvas';
 import { toast } from 'react-hot-toast';
 
-const ChatTab = ({ lead }) => {
-    const isGlazierAssigned = !!(lead.gjob && lead.gjob.glazier_id);
+const ChatTab = ({ lead, job }) => {
+    // Job object ya lead.gjob se glaziers find karein
+    const targetJob = job || lead?.gjob;
+    const glaziers = targetJob?.glaziers || (targetJob?.glazier ? [targetJob.glazier] : []);
+    const isGlazierAssigned = glaziers.length > 0;
     
     const [activeSubTab, setActiveSubTab] = useState(isGlazierAssigned ? 'glazier' : 'customer'); 
+    const [selectedGlazier, setSelectedGlazier] = useState(glaziers.length > 0 ? glaziers[0] : null);
     const [messages, setMessages] = useState([]);
     const [newMessage, setNewMessage] = useState("");
-    const [loading, setLoading] = useState(false);
     const [currentUserId, setCurrentUserId] = useState(null);
     
     const prevMsgLength = useRef(0);
@@ -26,21 +29,35 @@ const ChatTab = ({ lead }) => {
 
     const STORAGE_BASE_URL = import.meta.env.VITE_STORAGE_URL;
 
-    // Polling Logic
+    // Synchronize initial glazier on job load or glazier array update
+    useEffect(() => {
+        if (glaziers.length > 0 && (!selectedGlazier || !glaziers.some(g => g.id === selectedGlazier.id))) {
+            setSelectedGlazier(glaziers[0]);
+        }
+    }, [glaziers]);
+
+    // Polling Logic - fetches chat specific to currently selected glazier
     useEffect(() => {
         let interval;
-        if (activeSubTab === 'glazier' && isGlazierAssigned && lead.gjob?.id) {
+        const jobId = targetJob?.id;
+        if (activeSubTab === 'glazier' && isGlazierAssigned && jobId) {
             fetchGlazierChat();
             interval = setInterval(fetchGlazierChat, 5000);
         }
         return () => clearInterval(interval);
-    }, [activeSubTab, lead.id, isGlazierAssigned]);
+    }, [activeSubTab, targetJob?.id, isGlazierAssigned, selectedGlazier?.id]);
 
     const fetchGlazierChat = async () => {
         try {
-            const jobId = lead.gjob?.id;
+            const jobId = targetJob?.id;
             if (!jobId) return;
-            const res = await api.get(`/jobs/${jobId}/chat`);
+            
+            // 👈 URL mein selected glazier_id bhejna lazmi hai
+            const url = selectedGlazier?.id 
+                ? `/jobs/${jobId}/chat?glazier_id=${selectedGlazier.id}` 
+                : `/jobs/${jobId}/chat`;
+
+            const res = await api.get(url);
             
             if (res.data.success) {
                 setMessages(res.data.chats || []);
@@ -56,11 +73,19 @@ const ChatTab = ({ lead }) => {
         if (!newMessage.trim() && !customData) return;
 
         try {
-            const jobId = lead.gjob?.id;
-            const config = customData ? { headers: { 'Content-Type': 'multipart/form-data' } } : {};
-            const payload = customData || { message: newMessage };
+            const jobId = targetJob?.id;
+            const formData = customData || new FormData();
+            if (!customData) {
+                formData.append('message', newMessage);
+            }
+            if (selectedGlazier) {
+                formData.append('glazier_id', selectedGlazier.id);
+            }
 
-            const res = await api.post(`/jobs/${jobId}/chat`, payload, config);
+            const res = await api.post(`/jobs/${jobId}/chat`, formData, {
+                headers: { 'Content-Type': 'multipart/form-data' }
+            });
+
             if (res.data.chat) {
                 setNewMessage("");
                 fetchGlazierChat();
@@ -77,6 +102,7 @@ const ChatTab = ({ lead }) => {
         const formData = new FormData();
         formData.append('message', 'Sent an attachment');
         formData.append('attachment', file);
+        if (selectedGlazier) formData.append('glazier_id', selectedGlazier.id);
 
         handleSendGlazierMessage(null, formData);
         toast.success("File uploading...");
@@ -91,6 +117,7 @@ const ChatTab = ({ lead }) => {
             const formData = new FormData();
             formData.append('message', 'Sent a site sketch');
             formData.append('attachment', blob, 'sketch.png');
+            if (selectedGlazier) formData.append('glazier_id', selectedGlazier.id);
             handleSendGlazierMessage(null, formData);
             setShowSketchModal(false);
         } catch (err) {
@@ -111,9 +138,9 @@ const ChatTab = ({ lead }) => {
     return (
         <div className="chat-tab-container bg-white rounded-4 shadow-sm border overflow-hidden d-flex flex-column" style={{ height: 'min(700px, 80vh)' }}>
             
-            {/* Header Tabs with Horizontal Scroll fallback */}
-            <div className="p-2 p-sm-3 border-bottom bg-white">
-                <div className="custom-tab-wrapper d-flex p-1 bg-light rounded-pill overflow-auto no-scrollbar">
+            {/* Header Tabs & Glazier Selector */}
+            <div className="p-2 p-sm-3 border-bottom bg-white d-flex flex-wrap align-items-center justify-content-between gap-2">
+                <div className="custom-tab-wrapper d-flex p-1 bg-light rounded-pill overflow-auto no-scrollbar" style={{ width: 'fit-content' }}>
                     {isGlazierAssigned && (
                         <button 
                             className={`flex-grow-1 btn btn-sm rounded-pill transition-all py-2 text-nowrap px-3 ${activeSubTab === 'glazier' ? 'bg-white shadow-sm fw-bold text-primary' : 'text-muted border-0'}`}
@@ -136,6 +163,51 @@ const ChatTab = ({ lead }) => {
                         <i className="bi bi-truck me-1 me-sm-2"></i>Email Supplier
                     </button>
                 </div>
+
+                {/* Glazier Dropdown Selector inside Chat Tab */}
+                {activeSubTab === 'glazier' && glaziers.length > 0 && (
+                    <div className="dropdown">
+                        <button 
+                            className="btn btn-sm bg-white border shadow-sm rounded-pill px-3 py-2 d-flex align-items-center gap-2 custom-glazier-dropdown-btn transition-all" 
+                            type="button" 
+                            data-bs-toggle="dropdown"
+                            style={{ fontSize: '0.85rem' }}
+                        >
+                            <span className="badge bg-primary-subtle text-primary rounded-circle p-2 d-flex align-items-center justify-content-center" style={{ width: '26px', height: '26px' }}>
+                                <i className="bi bi-person-fill fs-6"></i>
+                            </span>
+                            <div className="text-start me-1">
+                                <span className="text-muted d-block lh-1" style={{ fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Chatting with</span>
+                                <span className="text-dark fw-bold lh-1">{selectedGlazier?.name || 'Select Glazier'}</span>
+                            </div>
+                            <i className="bi bi-chevron-down text-muted ms-1" style={{ fontSize: '11px' }}></i>
+                        </button>
+
+                        <ul className="dropdown-menu dropdown-menu-end shadow-lg border-0 rounded-4 p-2 mt-2 animate-fade-in" style={{ minWidth: '200px' }}>
+                            <li className="px-3 py-1 text-muted text-uppercase fw-semibold border-bottom mb-1" style={{ fontSize: '10px', letterSpacing: '0.5px' }}>
+                                Select Glazier
+                            </li>
+                            {glaziers.map(glz => {
+                                const isSelected = selectedGlazier?.id === glz.id;
+                                return (
+                                    <li key={glz.id}>
+                                        <button 
+                                            className={`dropdown-item rounded-3 py-2 px-3 d-flex align-items-center justify-content-between my-1 transition-all ${isSelected ? 'bg-primary text-white fw-semibold' : 'text-dark'}`}
+                                            onClick={() => setSelectedGlazier(glz)}
+                                            style={{ fontSize: '0.85rem' }}
+                                        >
+                                            <div className="d-flex align-items-center gap-2">
+                                                <i className={`bi bi-person-circle ${isSelected ? 'text-white' : 'text-primary'}`}></i>
+                                                <span>{glz.name}</span>
+                                            </div>
+                                            {isSelected && <i className="bi bi-check-lg text-white fs-6"></i>}
+                                        </button>
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                    </div>
+                )}
             </div>
 
             {/* Viewports */}
@@ -171,7 +243,7 @@ const ChatTab = ({ lead }) => {
                             ) : (
                                 <div className="h-100 d-flex flex-column align-items-center justify-content-center text-center opacity-50">
                                     <i className="bi bi-chat-dots text-primary display-4 mb-2"></i>
-                                    <h6 className="fw-bold">No Messages Yet</h6>
+                                    <h6 className="fw-bold">No Messages with {selectedGlazier?.name || 'Glazier'} Yet</h6>
                                 </div>
                             )}
                             <div ref={chatEndRef} />
@@ -185,15 +257,11 @@ const ChatTab = ({ lead }) => {
                                 <button type="button" className="btn btn-light rounded-circle p-2 d-flex align-items-center justify-content-center" style={{ width: '38px', height: '38px' }} onClick={() => fileInputRef.current.click()} title="Attach File">
                                     <i className="bi bi-paperclip fs-5 text-primary"></i>
                                 </button>
-                                
-                                {/*<button type="button" className="btn btn-light rounded-circle p-2 d-flex align-items-center justify-content-center" style={{ width: '38px', height: '38px' }} onClick={() => setShowSketchModal(true)} title="Site Sketch">
-                                    <i className="bi bi-palette fs-5 text-success"></i>
-                                </button>*/}
 
                                 <input 
                                     type="text" 
                                     className="form-control rounded-pill border-light bg-light px-3 px-sm-4 py-2" 
-                                    placeholder="Type message..." 
+                                    placeholder={`Message ${selectedGlazier?.name || 'glazier'}...`} 
                                     value={newMessage}
                                     onChange={(e) => setNewMessage(e.target.value)}
                                 />
@@ -242,35 +310,6 @@ const ChatTab = ({ lead }) => {
                 .no-scrollbar::-webkit-scrollbar { display: none; }
                 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
             `}</style>
-
-            {/* Sketch Modal */}
-            <Modal show={showSketchModal} onHide={() => setShowSketchModal(false)} size="lg" centered fullscreen="sm-down">
-                <Modal.Header closeButton>
-                    <Modal.Title className="h6 fw-bold">CREATE SITE SKETCH</Modal.Title>
-                </Modal.Header>
-                <Modal.Body className="bg-light p-2 p-sm-3">
-                    <div className="bg-white border rounded-3 overflow-hidden shadow-sm">
-                        <div className="d-flex align-items-center justify-content-between p-2 bg-light border-bottom">
-                            <div className="d-flex gap-2">
-                                {['#2b3a67', '#198754', '#dc3545', '#000000'].map(c => (
-                                    <div key={c} onClick={() => setStrokeColor(c)} 
-                                        style={{ width: '22px', height: '22px', backgroundColor: c, borderRadius: '50%', cursor: 'pointer', border: strokeColor === c ? '2px solid white' : 'none', outline: strokeColor === c ? '1px solid #2b3a67' : 'none' }} />
-                                ))}
-                            </div>
-                            <div className="d-flex gap-2">
-                                <button className="btn btn-sm btn-outline-secondary border-0" onClick={() => canvasRef.current.undo()}><i className="bi bi-arrow-counterclockwise"></i></button>
-                                <button className="btn btn-sm btn-outline-danger border-0" onClick={() => canvasRef.current.clearCanvas()}><i className="bi bi-trash"></i></button>
-                            </div>
-                        </div>
-                        <div style={{ height: '350px' }}>
-                            <ReactSketchCanvas ref={canvasRef} strokeWidth={strokeWidth} strokeColor={strokeColor} />
-                        </div>
-                    </div>
-                </Modal.Body>
-                <Modal.Footer>
-                    <button className="btn btn-primary w-100 rounded-pill" onClick={sendSketch}>Send Sketch to Glazier</button>
-                </Modal.Footer>
-            </Modal>
         </div>
     );
 };

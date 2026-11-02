@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import api from '../../../api/axios';
 import { notify } from '../../../utils/notifier';
 import CreateGlazierModal from '../modal/CreateGlazierModal';
@@ -21,12 +21,24 @@ import OrderCommunication from '../OrderCommunication';
 const LeadDetailView = ({ lead, onBack, onJobCreated }) => {
     const [activeTab, setActiveTab] = useState('Details');
     const [executives, setExecutives] = useState([]);
-    
-    // Local state for lead updates
     const [currentLead, setCurrentLead] = useState(lead);
-    const [assignedId, setAssignedId] = useState(lead.gjob?.glazier_id || '');
+
+    // Initial Assigned Glaziers array
+    const getInitialGlaziers = (leadData) => {
+        if (leadData?.gjob?.glaziers && leadData.gjob.glaziers.length > 0) {
+            return leadData.gjob.glaziers.map(g => Number(g.id));
+        }
+        if (leadData?.gjob?.glazier_id) {
+            return [Number(leadData.gjob.glazier_id)];
+        }
+        return [];
+    };
+
+    const [assignedIds, setAssignedIds] = useState(() => getInitialGlaziers(lead));
     const [updating, setUpdating] = useState(false);
-    
+    const [showDropdown, setShowDropdown] = useState(false);
+    const dropdownRef = useRef(null);
+
     const [showModal, setShowModal] = useState(false);
     const [showJobModal, setShowJobModal] = useState(false);
     const [showEditModal, setShowEditModal] = useState(false);
@@ -35,13 +47,25 @@ const LeadDetailView = ({ lead, onBack, onJobCreated }) => {
 
     useEffect(() => {
         setCurrentLead(lead);
-        setAssignedId(lead.gjob?.glazier_id || '');
+        setAssignedIds(getInitialGlaziers(lead));
     }, [lead]);
+
+    // Outside click to close dropdown menu
+    useEffect(() => {
+        const handleClickOutside = (event) => {
+            if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
+                setShowDropdown(false);
+            }
+        };
+        document.addEventListener('mousedown', handleClickOutside);
+        return () => document.removeEventListener('mousedown', handleClickOutside);
+    }, []);
 
     const fetchLeadDetail = async () => {
         try {
             const res = await api.get(`/leads/${currentLead.id}`);
             setCurrentLead(res.data);
+            setAssignedIds(getInitialGlaziers(res.data));
         } catch (err) {
             console.error("Error refreshing lead", err);
         }
@@ -57,44 +81,47 @@ const LeadDetailView = ({ lead, onBack, onJobCreated }) => {
         fetchGlaziers();
     }, []);
 
-    const handleAssign = async (e) => {
-        const glazierId = e.target.value;
-        setAssignedId(glazierId);
+    // Save Glaziers Assignment to Backend
+    const saveAssignment = async (updatedIds) => {
+        setAssignedIds(updatedIds);
         setUpdating(true);
 
         try {
-            await api.patch(`/leads/${currentLead.id}/assign`, { glazier_id: glazierId });
-            
+            await api.patch(`/leads/${currentLead.id}/assign`, { glazier_ids: updatedIds });
+
             setCurrentLead(prev => ({
                 ...prev,
                 gjob: {
                     ...prev.gjob,
-                    glazier_id: glazierId,
-                    glazier: executives.find(ex => ex.id == glazierId)
+                    glaziers: executives.filter(ex => updatedIds.includes(Number(ex.id)))
                 }
             }));
 
-            notify.success("Lead assigned successfully!");
+            notify.success("Assigned glaziers updated!");
         } catch (err) {
             console.error("Assignment Error:", err);
             notify.error("Assignment Failed");
-            setAssignedId(currentLead.gjob?.glazier_id || '');
         } finally {
             setUpdating(false);
         }
     };
 
+    // Toggle single glazier on/off
+    const handleToggleGlazier = (glazierId) => {
+        const idNum = Number(glazierId);
+        const newSelected = assignedIds.includes(idNum)
+            ? assignedIds.filter(id => id !== idNum)
+            : [...assignedIds, idNum];
+
+        saveAssignment(newSelected);
+    };
+
     const renderTabContent = () => {
         if (!currentLead) return null;
-
         const contractValue = currentLead.value || 0;
-        // orderId is derived from the lead's job (gjob) — Drawing/Media tabs
-        // save into /jobs/:id/media, which only exists once the lead has
-        // been converted to a job. If not converted yet, orderId is
-        // undefined and those tabs disable their save actions accordingly.
-        const props = { 
-            leadId: currentLead.id, 
-            lead: currentLead, 
+        const props = {
+            leadId: currentLead.id,
+            lead: currentLead,
             leadValue: contractValue,
             orderId: currentLead.gjob?.id,
             onUpdate: () => setCurrentLead(prev => ({ ...prev }))
@@ -119,18 +146,55 @@ const LeadDetailView = ({ lead, onBack, onJobCreated }) => {
         <div className="p-3 p-md-4">
             <style>
                 {`
-                    .custom-assign-select {
-                        height: 38px !important;
-                        font-size: 13px !important;
-                        border-color: #cbd5e1 !important;
-                        background-color: #ffffff !important;
-                        border-radius: 8px !important;
-                        padding-top: 4px;
-                        padding-bottom: 4px;
+                    .glazier-chip {
+                        background-color: #eff6ff;
+                        color: #1e40af;
+                        border: 1px solid #bfdbfe;
+                        border-radius: 20px;
+                        padding: 4px 10px;
+                        font-size: 12px;
+                        font-weight: 600;
+                        display: inline-flex;
+                        align-items: center;
+                        gap: 6px;
                     }
-                    .custom-assign-select:focus {
-                        border-color: #34497e !important;
-                        box-shadow: 0 0 0 0.2rem rgba(52, 73, 126, 0.15) !important;
+                    .glazier-chip-remove {
+                        cursor: pointer;
+                        color: #3b82f6;
+                        border-radius: 50%;
+                        display: inline-flex;
+                        align-items: center;
+                        justify-content: center;
+                    }
+                    .glazier-chip-remove:hover {
+                        color: #1d4ed8;
+                        background-color: #dbeafe;
+                    }
+                    .glazier-dropdown-menu {
+                        position: absolute;
+                        right: 0;
+                        top: 110%;
+                        width: 250px;
+                        max-height: 280px;
+                        overflow-y: auto;
+                        background: #ffffff;
+                        border-radius: 12px;
+                        box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
+                        border: 1px solid #e2e8f0;
+                        z-index: 100;
+                        padding: 8px;
+                    }
+                    .glazier-item {
+                        padding: 8px 12px;
+                        border-radius: 8px;
+                        cursor: pointer;
+                        transition: background-color 0.15s ease;
+                        display: flex;
+                        align-items: center;
+                        justify-content: space-between;
+                    }
+                    .glazier-item:hover {
+                        background-color: #f8fafc;
                     }
                     .nav-pill-btn {
                         border-radius: 8px;
@@ -146,17 +210,8 @@ const LeadDetailView = ({ lead, onBack, onJobCreated }) => {
                         box-shadow: 0 1px 3px rgba(0,0,0,0.08) !important;
                         font-weight: 600;
                     }
-                    .nav-pill-btn:hover:not(.active) {
-                        color: #1e293b;
-                        background-color: rgba(255,255,255,0.6);
-                    }
-                    .no-scrollbar::-webkit-scrollbar {
-                        display: none;
-                    }
-                    .no-scrollbar {
-                        -ms-overflow-style: none;
-                        scrollbar-width: none;
-                    }
+                    .no-scrollbar::-webkit-scrollbar { display: none; }
+                    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
                     .btn-convert-job {
                         background-color: #34497e !important;
                         border: none !important;
@@ -165,23 +220,14 @@ const LeadDetailView = ({ lead, onBack, onJobCreated }) => {
                         font-size: 13px !important;
                         font-weight: 600 !important;
                     }
-                    .btn-convert-job:hover {
-                        background-color: #283863 !important;
-                    }
-                    .back-link {
-                        color: #64748b;
-                        font-size: 13px;
-                        transition: color 0.15s ease;
-                    }
-                    .back-link:hover {
-                        color: #1e293b;
-                    }
+                    .btn-convert-job:hover { background-color: #283863 !important; }
+                    .back-link { color: #64748b; font-size: 13px; }
+                    .back-link:hover { color: #1e293b; }
                 `}
             </style>
-            
-            {/* Clean & Compact Header Container */}
+
+            {/* Header Section */}
             <div className="mb-4">
-                {/* Back Button */}
                 <div className="mb-2">
                     <button 
                         className="btn btn-link text-decoration-none p-0 back-link fw-medium d-inline-flex align-items-center" 
@@ -191,27 +237,42 @@ const LeadDetailView = ({ lead, onBack, onJobCreated }) => {
                     </button>
                 </div>
 
-                {/* Main Header Content */}
                 <div className="d-flex flex-column flex-lg-row align-items-lg-center justify-content-between gap-3">
                     
-                    {/* Left Side: Client Name + Status Badges & Sub-details */}
+                    {/* Left Info Area */}
                     <div className="d-flex flex-column gap-1">
                         <div className="d-flex align-items-center flex-wrap gap-2">
                             <h2 className="fw-bold text-dark mb-0 fs-5">{currentLead.client_name}</h2>
-                            
-                            <span className="badge bg-emerald-100 text-emerald-800 bg-success-subtle text-success px-2.5 py-1 rounded-pill small fw-semibold">
+                            <span className="badge bg-success-subtle text-success px-2.5 py-1 rounded-pill small fw-semibold">
                                 {currentLead.status?.toUpperCase() || 'LEAD'}
                             </span>
+                        </div>
 
-                            {assignedId && (
-                                <span className="badge bg-light text-secondary border px-2.5 py-1 rounded-pill small fw-normal d-inline-flex align-items-center">
-                                    <i className="bi bi-person-fill me-1 text-primary"></i>
-                                    {executives.find(e => e.id == assignedId)?.name || "Assigned"}
+                        {/* Selected Glaziers Badges List */}
+                        <div className="d-flex align-items-center flex-wrap gap-1.5 mt-1">
+                            {assignedIds.length === 0 ? (
+                                <span className="text-muted small italic" style={{ fontSize: '12px' }}>
+                                    <i className="bi bi-exclamation-circle me-1"></i>No glaziers assigned yet
                                 </span>
+                            ) : (
+                                assignedIds.map(id => {
+                                    const exec = executives.find(e => Number(e.id) === id);
+                                    if (!exec) return null;
+                                    return (
+                                        <span key={id} className="glazier-chip me-2">
+                                            <i className="bi bi-person-fill text-primary"></i>
+                                            {exec.name}
+                                            <i 
+                                                className="bi bi-x glazier-chip-remove fs-6" 
+                                                onClick={() => handleToggleGlazier(id)}
+                                                title="Remove"
+                                            ></i>
+                                        </span>
+                                    );
+                                })
                             )}
                         </div>
 
-                        {/* ID & Category */}
                         <div className="text-muted small d-flex align-items-center gap-2 mt-1">
                             <span className="fw-semibold text-dark">{currentLead.lead_number}</span>
                             <span>•</span>
@@ -219,10 +280,8 @@ const LeadDetailView = ({ lead, onBack, onJobCreated }) => {
                         </div>
                     </div>
 
-                    {/* Right Side: Communication + Assign Dropdown + Action Button (Single Straight Line) */}
+                    {/* Right Side Actions & Assign Button */}
                     <div className="d-flex align-items-center flex-wrap gap-2 gap-sm-3 mt-1 mt-lg-0">
-                        
-                        {/* WhatsApp / Call Icons */}
                         {currentLead && (
                             <div className="d-flex align-items-center me-1">
                                 <OrderCommunication 
@@ -232,23 +291,54 @@ const LeadDetailView = ({ lead, onBack, onJobCreated }) => {
                             </div>
                         )}
 
-                        {/* Compact Assign Box */}
-                        <div className="d-flex align-items-center gap-2">
-                            <span className="small fw-bold text-muted text-nowrap d-none d-sm-inline" style={{ fontSize: '11px', letterSpacing: '0.5px' }}>
-                                ASSIGN TO:
-                            </span>
-                            <select 
-                                className="form-select custom-assign-select shadow-none"
-                                style={{ width: '160px' }}
-                                value={assignedId}
-                                onChange={handleAssign}
+                        {/* Modern Glazier Assign Dropdown */}
+                        <div className="position-relative" ref={dropdownRef}>
+                            <button
+                                className="btn btn-white border px-3 d-flex align-items-center gap-2 shadow-sm"
+                                style={{ height: '38px', borderRadius: '8px', fontSize: '13px', fontWeight: 600, color: '#334155' }}
+                                onClick={() => setShowDropdown(!showDropdown)}
                                 disabled={updating}
                             >
-                                <option value="">Unassigned</option>
-                                {executives.map(exec => (
-                                    <option key={exec.id} value={exec.id}>{exec.name}</option>
-                                ))}
-                            </select>
+                                <i className="bi bi-people text-primary fs-6"></i>
+                                <span>Assign Glaziers ({assignedIds.length})</span>
+                                <i className={`bi bi-chevron-${showDropdown ? 'up' : 'down'} ms-1 text-muted small`}></i>
+                            </button>
+
+                            {showDropdown && (
+                                <div className="glazier-dropdown-menu">
+                                    <div className="px-2 py-1 mb-1 border-bottom d-flex justify-content-between align-items-center">
+                                        <span className="fw-bold text-dark small" style={{ fontSize: '11px', letterSpacing: '0.5px' }}>
+                                            SELECT GLAZIERS
+                                        </span>
+                                        {updating && (
+                                            <div className="spinner-border spinner-border-sm text-primary" role="status"></div>
+                                        )}
+                                    </div>
+
+                                    {executives.length === 0 ? (
+                                        <div className="text-center p-3 text-muted small">No glaziers found</div>
+                                    ) : (
+                                        executives.map(exec => {
+                                            const isSelected = assignedIds.includes(Number(exec.id));
+                                            return (
+                                                <div 
+                                                    key={exec.id} 
+                                                    className="glazier-item"
+                                                    onClick={() => handleToggleGlazier(exec.id)}
+                                                >
+                                                    <span className="small fw-medium text-dark">{exec.name}</span>
+                                                    <input 
+                                                        type="checkbox" 
+                                                        className="form-check-input ms-2 cursor-pointer"
+                                                        checked={isSelected}
+                                                        onChange={() => {}} // handled by div click
+                                                    />
+                                                </div>
+                                            );
+                                        })
+                                    )}
+                                </div>
+                            )}
                         </div>
 
                         {/* Edit Button */}
@@ -272,8 +362,8 @@ const LeadDetailView = ({ lead, onBack, onJobCreated }) => {
                 </div>
             </div>
 
-            {/* Scrollable Navigation Tabs Bar */}
-            <div className="d-flex p-1 mb-4 align-items-center  rounded-3" style={{ backgroundColor: 'rgb(245, 247, 249)' }}>
+            {/* Navigation Tabs Bar */}
+            <div className="d-flex p-1 mb-4 align-items-center rounded-3" style={{ backgroundColor: 'rgb(245, 247, 249)' }}>
                 <div className="d-flex align-items-center gap-1 overflow-x-auto no-scrollbar py-1 px-1 w-100">
                     {tabs.map((tab) => (
                         <button

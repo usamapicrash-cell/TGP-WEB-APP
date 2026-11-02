@@ -174,7 +174,7 @@ const MediaTab = ({ lead, onRefresh }) => {
                                             <div className="small text-muted" style={{ fontSize: '10px' }}>PDF Doc</div>
                                         </a>
                                     ) : (
-                                        <img src={fileUrl} className="w-100 h-100 object-fit-cover" alt="work"
+                                        <img src={fileUrl} className="w-100 h-100 object-fit-contain" alt="work"
                                              onClick={() => { setCurrentImage(fileUrl); setOpenLightbox(true); }}
                                              style={{ cursor: 'zoom-in' }} />
                                     )}

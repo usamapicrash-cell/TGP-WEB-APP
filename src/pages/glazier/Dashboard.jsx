@@ -30,6 +30,7 @@ const GlazierDashboard = () => {
         try {
             const res = await api.post('/jobs/glazier');
             const jobs = res.data.jobs || [];
+            console.log(jobs);
             setAssignedJobs(jobs);
             
             const ongoingJob = jobs.find(j => j.work_status === 'in_progress');

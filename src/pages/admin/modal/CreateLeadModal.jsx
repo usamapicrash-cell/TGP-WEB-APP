@@ -173,7 +173,7 @@ const CreateLeadModal = ({ show, onClose, onLeadCreated }) => {
                             </div>
                             <div className="col-md-6">
                                 <label className="form-label small fw-bold">Phone Number *</label>
-                                <input required name="phone" value={formData.phone} onChange={handleChange} type="text" className="form-control bg-light border-0 py-2 shadow-none" placeholder="(000) 999-0000" style={{ fontSize: '0.85rem' }} />
+                                <input required name="phone" value={formData.phone} onChange={handleChange} type="text" className="form-control bg-light border-0 py-2 shadow-none" placeholder="e.g. +1 (555) 000-0000" style={{ fontSize: '0.85rem' }} />
                             </div>
                             <div className="col-md-6">
                                 <label className="form-label small fw-bold">Email Address</label>

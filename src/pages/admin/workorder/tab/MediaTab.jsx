@@ -225,7 +225,7 @@ const MediaTab = ({ lead, onRefresh }) => {
                                         ) : (
                                             <img 
                                                 src={fileUrl} 
-                                                className="w-100 h-100 object-fit-cover" 
+                                                className="w-100 h-100 object-fit-contain" 
                                                 alt="Work media" 
                                                 onClick={() => handleOpenLightbox(section.items, item.file_path)}
                                                 style={{ cursor: 'zoom-in' }} 

@@ -73,6 +73,25 @@ const AdminLeads = () => {
         }
     }, [leadIdFromUrl, fetchLeads, fetchLeadDetail]);
 
+    const handleDeleteLead = async (leadId) => {
+        if (!window.confirm("Are you sure you want to delete this lead?")) return;
+
+        try {
+            await api.delete(`/leads/${leadId}`);
+            
+            // Agar aap list view mein hain to leads state update karein
+            setLeads(prevLeads => prevLeads.filter(lead => lead.id !== leadId));
+            
+            // Agar detail view khula hua hai to wapas list par chale jayein
+            if (selectedLead) {
+                handleBackToList();
+            }
+        } catch (err) {
+            console.error("Error deleting lead:", err);
+            alert("Failed to delete lead. Please try again.");
+        }
+    };
+    
     // Single Lead select handler
     const handleSelectLead = (lead) => {
         setSelectedLead(lead);
@@ -302,10 +321,16 @@ const AdminLeads = () => {
                                                         </span>
                                                     </td>                                                        
                                                     <td>
-                                                        <button className="btn btn-link btn-sm text-decoration-none" style={{ color: 'var(--primary-blue)' }}
-                                                            onClick={() => handleSelectLead(lead)}>
-                                                            View Detail <i className="bi bi-arrow-right ms-1"></i>
-                                                        </button>
+                                                        <div className="d-flex align-items-center gap-2">
+                                                            <button className="btn btn-link btn-sm text-decoration-none p-0" style={{ color: 'var(--primary-blue)' }}
+                                                                onClick={() => handleSelectLead(lead)}>
+                                                                View <i className="bi bi-arrow-right ms-1"></i>
+                                                            </button>
+                                                            <button className="btn btn-link btn-sm text-danger text-decoration-none p-0"
+                                                                onClick={() => handleDeleteLead(lead.id)}>
+                                                                <i className="bi bi-trash"></i>
+                                                            </button>
+                                                        </div>
                                                     </td>
                                                 </tr>
                                             );
@@ -352,9 +377,14 @@ const AdminLeads = () => {
                                             <span className={`badge rounded-pill ${lead.status === 'quote' ? 'bg-primary-subtle text-primary' : 'bg-success-subtle text-success'}`}>
                                                 {lead.status}
                                             </span>
-                                            <button className="btn btn-sm btn-outline-primary rounded-pill px-3" onClick={() => handleSelectLead(lead)}>
-                                                View Detail <i className="bi bi-arrow-right ms-1"></i>
-                                            </button>
+                                            <div className="d-flex align-items-center gap-2">
+                                                <button className="btn btn-sm btn-outline-primary rounded-pill px-3 py-1" onClick={() => handleSelectLead(lead)}>
+                                                    View <i className="bi bi-arrow-right ms-1"></i>
+                                                </button>
+                                                <button className="btn btn-sm btn-outline-danger rounded-circle p-1" style={{ width: '31px', height: '31px' }} onClick={() => handleDeleteLead(lead.id)}>
+                                                    <i className="bi bi-trash"></i>
+                                                </button>
+                                            </div>
                                         </div>
                                     </div>
                                 );
