@@ -2,7 +2,15 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useCall } from '../context/CallingContext'; 
 
 const GlobalCallWidget = () => {
-    const { callState, showCallWidget, setShowCallWidget, answerCall, endCall, toggleMute } = useCall();
+    const {
+        callState,
+        showCallWidget,
+        setShowCallWidget,
+        answerCall,
+        endCall,
+        toggleMute,
+        dropVoicemail
+    } = useCall();
     const [elapsedSeconds, setElapsedSeconds] = useState(0);
     const timerRef = useRef(null);
 
@@ -177,6 +185,17 @@ const GlobalCallWidget = () => {
                         onClick={toggleMute}
                     >
                         <i className={`bi bi-mic-${callState.isMuted ? 'mute-' : ''}fill fs-5`}></i>
+                    </button>
+                )}
+
+                {isActive && (
+                    <button
+                        className="btn btn-outline-info rounded-circle p-0 d-flex align-items-center justify-content-center"
+                        style={{ width: '52px', height: '52px' }}
+                        onClick={() => dropVoicemail()}
+                        title="Drop Voicemail"
+                    >
+                        <i className="bi bi-voicemail fs-5"></i>
                     </button>
                 )}
 

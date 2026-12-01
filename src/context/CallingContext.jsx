@@ -16,15 +16,56 @@ export const CallProvider = ({ children }) => {
         isMuted: false,
     });
     const [showCallWidget, setShowCallWidget] = useState(false);
+    const [missedCalls, setMissedCalls] = useState([]);
+    const [unreadMissedCount, setUnreadMissedCount] = useState(0);
 
     const nexmoClientRef = useRef(null);
     const voiceAppRef = useRef(null);
     const activeCallRef = useRef(null);
     const activeConversationUuidRef = useRef(null);
+    const phoneNumberRef = useRef(null);
+    const isCleaningUpRef = useRef(false);
+    const incomingTimeoutRef = useRef(null);
     const echoInstanceRef = useRef(null);
     const remoteAudioRef = useRef(null);
     const isMountedRef = useRef(true);
     const isOutboundCallActiveRef = useRef(false);
+    const currentUserIdRef = useRef(null);
+
+    const fetchMissedCalls = async () => {
+        try {
+            const res = await api.get('/communications/missed-calls');
+            if (!isMountedRef.current) return;
+            setMissedCalls(res.data?.data || []);
+            setUnreadMissedCount(res.data?.unread_count || 0);
+        } catch (e) {
+            console.error('Missed calls fetch error:', e);
+        }
+    };
+
+    const markMissedCallsSeen = async () => {
+        try {
+            await api.post('/communications/call-logs/mark-seen');
+            if (!isMountedRef.current) return;
+            setUnreadMissedCount(0);
+            setMissedCalls(prev => prev.map(c => ({ ...c, is_seen: true })));
+        } catch (e) {}
+    };
+
+    useEffect(() => {
+        fetchMissedCalls();
+    }, []);
+
+    useEffect(() => {
+        phoneNumberRef.current = callState.phoneNumber;
+    }, [callState.phoneNumber]);
+
+    const clearIncomingTimer = () => {
+        if (incomingTimeoutRef.current) {
+            clearTimeout(incomingTimeoutRef.current);
+            incomingTimeoutRef.current = null;
+        }
+    };
 
     const safeString = (val, fallback = '') => {
         if (!val) return fallback;
@@ -36,48 +77,99 @@ export const CallProvider = ({ children }) => {
         return fallback;
     };
 
-    // Component top pe ek ref rakho jisme logged-in user id cache ho
-    const currentUserIdRef = useRef(null);
-
     useEffect(() => {
         api.get('/user')
             .then(res => { currentUserIdRef.current = res.data?.id ?? null; })
             .catch(() => {});
     }, []);
 
-    // 🔥 Forceful Instant State Reset
-    const cleanUpCallState = (reason = "Unknown") => {
-        console.log(`[Call Cleanup Triggered] -> Reason: ${reason}`);
+    // 🔥 Forceful State Reset + Vonage SDK / Backend Leg Termination
+    const cleanUpCallState = async (reason = "Unknown", options = {}) => {
+        const { skipBackendHangup = false } = options;
 
-        if (isOutboundCallActiveRef.current && callState.phoneNumber) {
-            api.post('/communications/call-end', { phone: callState.phoneNumber }).catch(() => {});
+        if (isCleaningUpRef.current) {
+            console.log(`[Call Cleanup Skipped - Already Running] -> Reason: ${reason}`);
+            return;
         }
-        
-        isOutboundCallActiveRef.current = false;
+
+        isCleaningUpRef.current = true;
+        clearIncomingTimer();
+        console.log(`[Call Cleanup Triggered] -> Reason: ${reason} | skipBackendHangup: ${skipBackendHangup}`);
+
+        const call = activeCallRef.current;
+        const callUuid = call?.id || call?.call_uuid || null;
+        const conversationUuid =
+            call?.conversation?.id ||
+            activeConversationUuidRef.current ||
+            call?.conversation_uuid ||
+            null;
+        const wasOutboundCallActive = isOutboundCallActiveRef.current;
+        const phone = phoneNumberRef.current || callState.phoneNumber || null;
+
+        activeCallRef.current = null;
         activeConversationUuidRef.current = null;
-
-        if (activeCallRef.current) {
-            try {
-                if (typeof activeCallRef.current.hangUp === 'function') activeCallRef.current.hangUp().catch(() => {});
-                else if (typeof activeCallRef.current.hangup === 'function') activeCallRef.current.hangup();
-                else if (typeof activeCallRef.current.reject === 'function') activeCallRef.current.reject();
-            } catch (e) {
-                console.warn("Call object disconnect exception:", e);
-            }
-            activeCallRef.current = null;
-        }
+        isOutboundCallActiveRef.current = false;
+        phoneNumberRef.current = null;
 
         if (remoteAudioRef.current) {
-            remoteAudioRef.current.srcObject = null;
+            try {
+                remoteAudioRef.current.pause();
+                remoteAudioRef.current.srcObject = null;
+            } catch (e) {
+                console.warn("Audio element cleanup warning:", e);
+            }
         }
 
-        setShowCallWidget(false);
-        setCallState({
-            status: 'idle',
-            phoneNumber: null,
-            clientName: null,
-            isMuted: false
-        });
+        if (isMountedRef.current) {
+            setShowCallWidget(false);
+            setCallState({
+                status: 'idle',
+                phoneNumber: null,
+                clientName: null,
+                isMuted: false
+            });
+        }
+
+        const terminationTasks = [];
+
+        if (call) {
+            terminationTasks.push(
+                (async () => {
+                    try {
+                        if (!wasOutboundCallActive && typeof call.reject === 'function') {
+                            await call.reject();
+                        }
+                        if (typeof call.hangUp === 'function') {
+                            await call.hangUp();
+                        } else if (typeof call.hangup === 'function') {
+                            await call.hangup();
+                        }
+                    } catch (err) {
+                        console.warn("Vonage SDK hangup/reject failed:", err);
+                    }
+                })()
+            );
+        }
+
+        if (!skipBackendHangup && (callUuid || conversationUuid || phone)) {
+            terminationTasks.push(
+                api.post('/communications/call-end', {
+                    phone,
+                    call_uuid: callUuid,
+                    conversation_uuid: conversationUuid,
+                    was_outbound: wasOutboundCallActive
+                }).catch(err => {
+                    console.warn("Backend Vonage leg termination request failed:", err);
+                })
+            );
+        }
+
+        try {
+            await Promise.allSettled(terminationTasks);
+            setTimeout(() => fetchMissedCalls(), 1500);
+        } finally {
+            isCleaningUpRef.current = false;
+        }
     };
 
     const attachAudioStream = (call) => {
@@ -94,7 +186,6 @@ export const CallProvider = ({ children }) => {
         }
     };
 
-    // 🔥 Normalizes status strings coming from backend/Pusher/SDK into 3 buckets
     const classifyStatus = (rawStatus) => {
         const s = (rawStatus || '').toLowerCase().trim();
 
@@ -126,13 +217,6 @@ export const CallProvider = ({ children }) => {
             const pusherKey = '355c9972a93b7b6dc813';
             const pusherCluster = 'ap2';
 
-            if (!pusherKey || !pusherCluster) {
-                console.error(
-                    "[Pusher Config Missing] VITE_PUSHER_APP_KEY / VITE_PUSHER_APP_CLUSTER .env mein set nahi hain, " +
-                    "ya build purana hai (Vite env vars build-time par bake hote hain — .env change ke baad rebuild karein)."
-                );
-            }
-
             if (!echoInstanceRef.current) {
                 echoInstanceRef.current = new Echo({
                     broadcaster: 'pusher',
@@ -141,15 +225,6 @@ export const CallProvider = ({ children }) => {
                     forceTLS: true,
                     disableStats: true
                 });
-
-                try {
-                    const pusherConn = echoInstanceRef.current.connector.pusher.connection;
-                    pusherConn.bind('state_change', (states) => {
-                        console.log(`[Pusher connection] ${states.previous} -> ${states.current} (key: ${pusherKey}, cluster: ${pusherCluster})`);
-                    });
-                } catch (e) {
-                    console.warn("Could not attach Pusher connection debug listener:", e);
-                }
             }
 
             const channel = echoInstanceRef.current.channel('vonage-calls');
@@ -159,26 +234,19 @@ export const CallProvider = ({ children }) => {
 
                 const rawStatus = (payload?.status || '').toLowerCase().trim();
                 const direction = (payload?.direction || '').toLowerCase().trim();
-                const clientName = payload?.clientName; // 🔥 fix: camelCase — event ke broadcastWith() se match
 
                 console.log(`[Pusher Broadcast Captured] Status: "${rawStatus}" | Direction: "${direction}"`, payload);
 
                 const bucket = classifyStatus(rawStatus);
 
-                // 🔥 CRITICAL FIX:
-                // "inbound" direction webhook events yahan asal mein AGENT KE APNE browser
-                // leg ko represent karte hain (jab callServer() call hoti hai to Vonage
-                // agent ko bhi ek member ki tarah conversation mein "inbound" leg se auto-join
-                // karwa deta hai). Yeh CUSTOMER nahi hai — isliye is par "Ringing"/"Connected"
-                // dikhana galat hai. Sirf "outbound" leg hi asal customer ki call hai.
                 if (bucket === 'terminal') {
-                    // Terminal status kisi bhi direction se aaye, cleanup zaroor karo
-                    cleanUpCallState(`Pusher status: ${rawStatus} (${direction || 'unknown'})`);
+                    cleanUpCallState(`Pusher status: ${rawStatus} (${direction || 'unknown'})`, {
+                        skipBackendHangup: true
+                    });
                     return;
                 }
 
                 if (direction && direction !== 'outbound') {
-                    console.log(`[Pusher] Ignored non-outbound leg status ("${direction}") - not the customer's call`);
                     return;
                 }
 
@@ -198,6 +266,7 @@ export const CallProvider = ({ children }) => {
 
         return () => {
             isMountedRef.current = false;
+            clearIncomingTimer();
             if (audioEl) audioEl.remove();
             if (echoInstanceRef.current) {
                 echoInstanceRef.current.leaveChannel('vonage-calls');
@@ -216,12 +285,15 @@ export const CallProvider = ({ children }) => {
                 console.log(`[SDK member:updated] state: ${state}`);
                 const bucket = classifyStatus(state);
                 if (bucket === 'active') {
+                    clearIncomingTimer();
                     attachAudioStream(call);
                     setCallState(prev => ({ ...prev, status: 'active' }));
                 } else if (bucket === 'ringing') {
                     setCallState(prev => ({ ...prev, status: 'ringing' }));
                 } else if (bucket === 'terminal') {
-                    cleanUpCallState(`SDK member state: ${state}`);
+                    cleanUpCallState(`SDK member state: ${state}`, {
+                        skipBackendHangup: !isOutboundCallActiveRef.current
+                    });
                 }
             });
 
@@ -232,16 +304,25 @@ export const CallProvider = ({ children }) => {
                 if (bucket === 'ringing') {
                     setCallState(prev => ({ ...prev, status: 'ringing' }));
                 } else if (bucket === 'active') {
+                    clearIncomingTimer();
                     attachAudioStream(call);
                     setCallState(prev => ({ ...prev, status: 'active' }));
                 } else if (bucket === 'terminal') {
-                    cleanUpCallState(`SDK leg status: ${status}`);
+                    cleanUpCallState(`SDK leg status: ${status}`, {
+                        skipBackendHangup: !isOutboundCallActiveRef.current
+                    });
                 }
             });
 
-            call.on('rtc:hangup', () => cleanUpCallState('rtc:hangup'));
-            call.on('member:left', () => cleanUpCallState('member:left'));
-            call.on('call:ended', () => cleanUpCallState('call:ended'));
+            call.on('rtc:hangup', () => cleanUpCallState('rtc:hangup', {
+                skipBackendHangup: !isOutboundCallActiveRef.current
+            }));
+            call.on('member:left', () => cleanUpCallState('member:left', {
+                skipBackendHangup: !isOutboundCallActiveRef.current
+            }));
+            call.on('call:ended', () => cleanUpCallState('call:ended', {
+                skipBackendHangup: !isOutboundCallActiveRef.current
+            }));
 
         } catch (e) {
             console.error("Failed to bind call events:", e);
@@ -269,27 +350,38 @@ export const CallProvider = ({ children }) => {
 
                     const callObj = call || member;
                     activeCallRef.current = callObj;
+                    if (callObj?.conversation?.id || callObj?.conversation_uuid) {
+                        activeConversationUuidRef.current = callObj.conversation?.id || callObj.conversation_uuid;
+                    }
 
                     const rawFrom = callObj?.from || callObj?.user?.name;
                     const parsedNumber = safeString(rawFrom, 'Incoming Call');
+                    phoneNumberRef.current = parsedNumber;
 
                     setCallState({
                         status: 'incoming',
                         phoneNumber: parsedNumber,
-                        clientName: parsedNumber, // naam aane tak fallback
+                        clientName: parsedNumber,
                         isMuted: false
                     });
                     setShowCallWidget(true);
                     bindDirectCallEvents(callObj);
 
-                    // 🔥 Naya: naam lookup karo, jaise hi mile UI update ho jayegi
+                    // 21s baad agar call uthai nahi gayi to sirf portal UI reset ho (backend par 20s ringTimeout ke baad voicemail start ho chuka hoga)
+                    clearIncomingTimer();
+                    incomingTimeoutRef.current = setTimeout(() => {
+                        cleanUpCallState("20s incoming ring timeout -> transferred to voicemail", {
+                            skipBackendHangup: true
+                        });
+                    }, 21000);
+
                     api.get('/communications/lookup-caller', { params: { phone: parsedNumber } })
                         .then(res => {
                             if (res.data?.client_name && isMountedRef.current) {
                                 setCallState(prev => prev.status === 'idle' ? prev : { ...prev, clientName: res.data.client_name });
                             }
                         })
-                        .catch(() => {}); // silently keep the number as fallback
+                        .catch(() => {});
                 };
 
                 clientApp.on("member:call", handleIncomingCall);
@@ -318,6 +410,7 @@ export const CallProvider = ({ children }) => {
         const targetDisplay = safeString(clientName || phoneNumber, 'Customer');
 
         isOutboundCallActiveRef.current = true;
+        phoneNumberRef.current = formattedNumber;
 
         setCallState({
             status: 'calling',
@@ -330,8 +423,7 @@ export const CallProvider = ({ children }) => {
         try {
             const call = await voiceAppRef.current.callServer(formattedNumber, 'phone', {
                 number: formattedNumber,
-                user_id: currentUserIdRef.current, // 🔥 naya
-
+                user_id: currentUserIdRef.current,
             });
 
             activeCallRef.current = call;
@@ -348,6 +440,7 @@ export const CallProvider = ({ children }) => {
 
     const answerCall = () => {
         if (activeCallRef.current && callState.status === 'incoming') {
+            clearIncomingTimer();
             activeCallRef.current.answer()
                 .then(() => {
                     attachAudioStream(activeCallRef.current);
@@ -360,10 +453,25 @@ export const CallProvider = ({ children }) => {
         }
     };
 
-    // 🔥 Hard End Call (Instant UI Dismiss + Backend Sync)
     const endCall = () => {
         console.log("[User Clicked End Call]");
-        cleanUpCallState("User clicked end call button");
+        cleanUpCallState("User clicked end call button", {
+            skipBackendHangup: false
+        });
+    };
+
+    const dropVoicemail = async (customMessage = null) => {
+        const callUuid = activeCallRef.current?.id || activeConversationUuidRef.current;
+        if (!callUuid) return;
+        try {
+            await api.post('/communications/drop-voicemail', {
+                call_uuid: callUuid,
+                message: customMessage
+            });
+            setTimeout(() => endCall(), 1500);
+        } catch (err) {
+            console.error('Voicemail drop failed:', err);
+        }
     };
 
     const toggleMute = () => {
@@ -379,7 +487,20 @@ export const CallProvider = ({ children }) => {
     };
 
     return (
-        <CallContext.Provider value={{ callState, showCallWidget, setShowCallWidget, makeCall, answerCall, endCall, toggleMute }}>
+        <CallContext.Provider value={{
+            callState,
+            showCallWidget,
+            setShowCallWidget,
+            makeCall,
+            answerCall,
+            endCall,
+            toggleMute,
+            missedCalls,
+            unreadMissedCount,
+            fetchMissedCalls,
+            markMissedCallsSeen,
+            dropVoicemail
+        }}>
             {children}
         </CallContext.Provider>
     );

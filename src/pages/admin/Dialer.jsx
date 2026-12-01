@@ -2,46 +2,12 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useCall } from '../../context/CallingContext';
 import api from '../../api/axios';
 
-/* ============================================================
-   CONFIG
-   ------------------------------------------------------------
-   Adjust this if your backend uses a different route for call
-   history. Expected response shape (array):
-   [
-     {
-       id, phone_number, client_name, direction, // 'inbound' | 'outbound'
-       status,   // 'answered' | 'no-answer' | 'busy' | 'failed' | ...
-       duration, // seconds (number)
-       created_at // ISO date string
-     }, ...
-   ]
-   ============================================================ */
 const CALL_LOG_ENDPOINT = '/communications/call-logs';
-
 const BRAND_BLUE = 'var(--primary-blue, #0077c5)';
 const DARK_TEXT = '#393a3d';
 
-/* ------------------------------------------------------------
-   Demo fallback shown whenever the API returns nothing (empty
-   array) or errors out, so the panel never looks broken/empty.
-   Remove this block once real call-log data is flowing.
------------------------------------------------------------- */
-const minutesAgo = (m) => new Date(Date.now() - m * 60000).toISOString();
-const DEMO_LOGS = [
-    { id: 'demo-1', phone_number: '+14155550142', client_name: 'Sarah Mitchell', direction: 'outbound', status: 'answered', duration: 184, created_at: minutesAgo(12) },
-    { id: 'demo-2', phone_number: '+16465550199', client_name: 'David Schipper', direction: 'inbound', status: 'answered', duration: 96, created_at: minutesAgo(47) },
-    { id: 'demo-3', phone_number: '+13105550118', client_name: null, direction: 'outbound', status: 'no-answer', duration: 0, created_at: minutesAgo(130) },
-    { id: 'demo-4', phone_number: '+12125550171', client_name: 'Frank Vacca', direction: 'outbound', status: 'busy', duration: 0, created_at: minutesAgo(340) },
-    { id: 'demo-5', phone_number: '+17185550163', client_name: 'Usama Lakhani', direction: 'inbound', status: 'answered', duration: 261, created_at: minutesAgo(1450) },
-    { id: 'demo-6', phone_number: '+19295550187', client_name: null, direction: 'outbound', status: 'failed', duration: 0, created_at: minutesAgo(1600) },
-];
-
 /* ============================================================
    VALIDATION
-   ------------------------------------------------------------
-   Two modes:
-   - Country code ON (+1)  -> exactly 10 local digits (US/CA NANP)
-   - Country code OFF      -> 7–15 digits, optional leading +
    ============================================================ */
 const onlyDigits = (raw) => raw.replace(/\D/g, '');
 
@@ -116,8 +82,14 @@ const KEYPAD_KEYS = [
    ============================================================ */
 const statusMeta = (status) => {
     const s = (status || '').toLowerCase();
+    if (s === 'voicemail') {
+        return { icon: 'bi-voicemail', color: '#7c3aed', label: 'Voicemail' };
+    }
+    if (s === 'missed') {
+        return { icon: 'bi-telephone-x-fill', color: '#d52b1e', label: 'Missed' };
+    }
     if (['answered', 'completed', 'connected'].includes(s)) {
-        return { icon: 'bi-arrow-down-left-circle-fill', color: '#2ca01c', label: 'Answered' };
+        return { icon: 'bi-telephone-fill', color: '#2ca01c', label: 'Answered' };
     }
     if (['no-answer', 'no_answer', 'unanswered', 'timeout', 'expired'].includes(s)) {
         return { icon: 'bi-telephone-x-fill', color: '#ed6a10', label: 'No Answer' };
@@ -150,59 +122,133 @@ const formatWhen = (iso) => {
     return `${date.toLocaleDateString([], { day: '2-digit', month: 'short' })}, ${time}`;
 };
 
+/* ---------------- Authenticated Inline Voicemail Player ---------------- */
+const VoicemailPlayer = ({ logId, duration }) => {
+    const [audioUrl, setAudioUrl] = useState(null);
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState(false);
+
+    useEffect(() => {
+        return () => {
+            if (audioUrl) URL.revokeObjectURL(audioUrl);
+        };
+    }, [audioUrl]);
+
+    const handleLoadAudio = async (e) => {
+        e.stopPropagation();
+        if (audioUrl || loading) return;
+
+        setLoading(true);
+        setError(false);
+        try {
+            const res = await api.get(`/communications/call-logs/${logId}/voicemail`, {
+                responseType: 'blob',
+            });
+            const url = URL.createObjectURL(res.data);
+            setAudioUrl(url);
+        } catch (err) {
+            console.error('Voicemail load error:', err);
+            setError(true);
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    return (
+        <div
+            className="mt-2 pt-2 border-top d-flex align-items-center gap-2"
+            onClick={(e) => e.stopPropagation()}
+        >
+            {!audioUrl ? (
+                <button
+                    type="button"
+                    className="btn btn-sm d-inline-flex align-items-center gap-1 rounded-pill px-2 py-1"
+                    style={{
+                        backgroundColor: '#f3e8ff',
+                        color: '#7c3aed',
+                        fontSize: '0.72rem',
+                        fontWeight: 600,
+                        border: 'none',
+                    }}
+                    onClick={handleLoadAudio}
+                    disabled={loading}
+                >
+                    {loading ? (
+                        <>
+                            <span className="spinner-border spinner-border-sm" style={{ width: '11px', height: '11px' }} />
+                            Loading voicemail...
+                        </>
+                    ) : (
+                        <>
+                            <i className="bi bi-play-circle-fill"></i>
+                            Play Voicemail {duration ? `(${formatDuration(duration)})` : ''}
+                        </>
+                    )}
+                </button>
+            ) : (
+                <audio
+                    controls
+                    autoPlay
+                    src={audioUrl}
+                    style={{ height: '30px', width: '100%', maxWidth: '280px' }}
+                />
+            )}
+
+            {error && (
+                <span className="text-danger" style={{ fontSize: '0.68rem' }}>
+                    Failed to load audio
+                </span>
+            )}
+        </div>
+    );
+};
+
 /* ---------------- Skeleton row for loading state ---------------- */
 const LogRowSkeleton = () => (
     <div className="d-flex align-items-center gap-3 px-2 px-md-3 py-2 mb-1">
         <div className="skeleton-box flex-shrink-0" style={{ width: '34px', height: '34px', borderRadius: '50%' }} />
         <div className="flex-grow-1">
             <div className="skeleton-box mb-2" style={{ width: '55%', height: '11px' }} />
-            {/*<div className="skeleton-box" style={{ width: '35%', height: '9px' }} />*/}
+            <div className="skeleton-box" style={{ width: '35%', height: '9px' }} />
         </div>
         <div className="text-end">
             <div className="skeleton-box mb-2" style={{ width: '48px', height: '9px', marginLeft: 'auto' }} />
-            {/*<div className="skeleton-box" style={{ width: '30px', height: '9px', marginLeft: 'auto' }} />*/}
+            <div className="skeleton-box" style={{ width: '30px', height: '9px', marginLeft: 'auto' }} />
         </div>
     </div>
 );
 
+/* ============================================================
+   CALL LOG PANEL
+   ============================================================ */
 const CallLogPanel = ({ refreshToken, onRedial }) => {
     const [logs, setLogs] = useState([]);
     const [loading, setLoading] = useState(true);
-    const [isDemo, setIsDemo] = useState(false);
+    const [fetchError, setFetchError] = useState(false);
     const isMountedRef = useRef(true);
-    const hideTimeoutRef = useRef(null);
 
     useEffect(() => {
         isMountedRef.current = true;
         return () => {
             isMountedRef.current = false;
-            if (hideTimeoutRef.current) clearTimeout(hideTimeoutRef.current);
         };
     }, []);
 
     const fetchLogs = useCallback(async () => {
         setLoading(true);
+        setFetchError(false);
         try {
-            const res = await api.get(CALL_LOG_ENDPOINT, { params: { limit: 25 } });
+            const res = await api.get(CALL_LOG_ENDPOINT, { params: { limit: 30 } });
             const data = Array.isArray(res.data) ? res.data : (res.data?.data || []);
             if (!isMountedRef.current) return;
-            if (data.length > 0) {
-                setLogs(data);
-                setIsDemo(false);
-            } else {
-                setLogs(DEMO_LOGS);
-                setIsDemo(true);
-            }
+            setLogs(data);
         } catch (err) {
             console.error('Call log fetch error:', err);
             if (!isMountedRef.current) return;
-            setLogs(DEMO_LOGS);
-            setIsDemo(true);
+            setLogs([]);
+            setFetchError(true);
         } finally {
-            // small delay so the skeleton is visible on refresh, not just a flicker
-            hideTimeoutRef.current = setTimeout(() => {
-                if (isMountedRef.current) setLoading(false);
-            }, 350);
+            if (isMountedRef.current) setLoading(false);
         }
     }, []);
 
@@ -216,14 +262,6 @@ const CallLogPanel = ({ refreshToken, onRedial }) => {
                 <div className="d-flex align-items-center gap-2">
                     <i className="bi bi-clock-history" style={{ color: BRAND_BLUE, fontSize: '1rem' }}></i>
                     <span className="fw-bold small" style={{ color: DARK_TEXT }}>Call Log</span>
-                    {isDemo && !loading && (
-                        <span
-                            className="badge rounded-pill fw-semibold"
-                            style={{ backgroundColor: '#f1f3f5', color: '#adb5bd', fontSize: '0.6rem', padding: '3px 8px' }}
-                        >
-                            DEMO
-                        </span>
-                    )}
                 </div>
                 <button
                     className="btn btn-sm text-muted border-0 p-1"
@@ -235,57 +273,117 @@ const CallLogPanel = ({ refreshToken, onRedial }) => {
                 </button>
             </div>
 
-            <div className="px-2 py-2" style={{ overflowY: 'auto', maxHeight: '460px' }}>
+            <div className="px-2 py-2" style={{ overflowY: 'auto', maxHeight: '460px', minHeight: '300px' }}>
                 {loading && (
                     <>
                         {[...Array(6)].map((_, i) => <LogRowSkeleton key={i} />)}
                     </>
                 )}
 
+                {/* Empty / Error State */}
+                {!loading && logs.length === 0 && (
+                    <div
+                        className="d-flex flex-column align-items-center justify-content-center text-center px-3"
+                        style={{ minHeight: '280px', color: '#adb5bd' }}
+                    >
+                        <i
+                            className={`bi ${fetchError ? 'bi-exclamation-circle' : 'bi-telephone'} mb-2`}
+                            style={{ fontSize: '2rem', opacity: 0.5 }}
+                        ></i>
+                        <div className="fw-semibold" style={{ fontSize: '0.88rem', color: '#868e96' }}>
+                            {fetchError ? 'Unable to load call history' : 'No call history yet'}
+                        </div>
+                        <small style={{ fontSize: '0.74rem', color: '#adb5bd' }}>
+                            {fetchError
+                                ? 'Click the refresh button to try again'
+                                : 'Your incoming, outgoing, and voicemail logs will appear here'}
+                        </small>
+                    </div>
+                )}
+
+                {/* Real Call Logs */}
                 {!loading && logs.map((log, idx) => {
                     const meta = statusMeta(log.status);
                     const isOutbound = (log.direction || 'outbound').toLowerCase() === 'outbound';
                     const number = log.phone_number || log.number || 'Unknown';
                     const name = log.client_name || log.name;
+                    const hasVoicemail = Boolean(log.voicemail_url);
+                    const isUnseen = log.is_seen === false;
 
                     return (
                         <div
                             key={log.id || idx}
-                            className="d-flex align-items-center gap-2 px-2 px-md-3 py-2 mb-1 call-log-row"
-                            style={{ borderRadius: '10px', cursor: 'pointer' }}
+                            className="px-2 px-md-3 py-2 mb-1 call-log-row"
+                            style={{
+                                borderRadius: '10px',
+                                cursor: 'pointer',
+                                backgroundColor: isUnseen ? '#fff8f6' : 'transparent',
+                            }}
                             onClick={() => onRedial?.(number, name)}
                             title="Click to redial"
                         >
-                            <div
-                                className="d-flex align-items-center justify-content-center rounded-circle flex-shrink-0"
-                                style={{ width: '34px', height: '34px', backgroundColor: `${meta.color}15` }}
-                            >
-                                <i className={`bi ${meta.icon}`} style={{ color: meta.color, fontSize: '0.85rem' }}></i>
+                            <div className="d-flex align-items-center gap-2">
+                                <div
+                                    className="d-flex align-items-center justify-content-center rounded-circle flex-shrink-0 position-relative"
+                                    style={{ width: '34px', height: '34px', backgroundColor: `${meta.color}15` }}
+                                >
+                                    <i className={`bi ${meta.icon}`} style={{ color: meta.color, fontSize: '0.85rem' }}></i>
+                                    {isUnseen && (
+                                        <span
+                                            className="position-absolute rounded-circle"
+                                            style={{
+                                                width: '8px',
+                                                height: '8px',
+                                                backgroundColor: '#d52b1e',
+                                                top: '0px',
+                                                right: '0px',
+                                                border: '1.5px solid #fff',
+                                            }}
+                                        />
+                                    )}
+                                </div>
+
+                                <div className="flex-grow-1 overflow-hidden">
+                                    <div className="d-flex align-items-center gap-1">
+                                        <i
+                                            className={`bi ${isOutbound ? 'bi-arrow-up-right' : 'bi-arrow-down-left'}`}
+                                            style={{ color: '#94a3b8', fontSize: '0.65rem' }}
+                                        ></i>
+                                        <span className="small fw-semibold text-truncate" style={{ color: DARK_TEXT, fontSize: '0.82rem' }}>
+                                            {name || number}
+                                        </span>
+                                        {hasVoicemail && (
+                                            <span
+                                                className="badge rounded-pill ms-1"
+                                                style={{
+                                                    backgroundColor: '#f3e8ff',
+                                                    color: '#7c3aed',
+                                                    fontSize: '0.6rem',
+                                                    fontWeight: 600,
+                                                }}
+                                            >
+                                                Voicemail
+                                            </span>
+                                        )}
+                                    </div>
+                                    <div className="text-muted text-truncate font-monospace" style={{ fontSize: '0.68rem' }}>
+                                        {name ? `${number} · ${meta.label}` : meta.label}
+                                    </div>
+                                </div>
+
+                                <div className="text-end flex-shrink-0">
+                                    <div className="text-muted" style={{ fontSize: '0.66rem' }}>
+                                        {formatWhen(log.created_at)}
+                                    </div>
+                                    <div className="text-muted font-monospace" style={{ fontSize: '0.66rem' }}>
+                                        {formatDuration(log.duration)}
+                                    </div>
+                                </div>
                             </div>
 
-                            <div className="flex-grow-1 overflow-hidden">
-                                <div className="d-flex align-items-center gap-1">
-                                    <i
-                                        className={`bi ${isOutbound ? 'bi-arrow-up-right' : 'bi-arrow-down-left'}`}
-                                        style={{ color: '#94a3b8', fontSize: '0.65rem' }}
-                                    ></i>
-                                    <span className="small fw-semibold text-truncate" style={{ color: DARK_TEXT, fontSize: '0.82rem' }}>
-                                        {name || number}
-                                    </span>
-                                </div>
-                                <div className="text-muted text-truncate font-monospace" style={{ fontSize: '0.68rem' }}>
-                                    {name ? number : meta.label}
-                                </div>
-                            </div>
-
-                            <div className="text-end flex-shrink-0">
-                                <div className="text-muted" style={{ fontSize: '0.66rem' }}>
-                                    {formatWhen(log.created_at)}
-                                </div>
-                                <div className="text-muted font-monospace" style={{ fontSize: '0.66rem' }}>
-                                    {formatDuration(log.duration)}
-                                </div>
-                            </div>
+                            {hasVoicemail && (
+                                <VoicemailPlayer logId={log.id} duration={log.voicemail_duration} />
+                            )}
                         </div>
                     );
                 })}
@@ -295,7 +393,7 @@ const CallLogPanel = ({ refreshToken, onRedial }) => {
                 .spin { animation: spin-anim 0.8s linear infinite; }
                 @keyframes spin-anim { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
                 .call-log-row { transition: background-color 0.15s ease; }
-                .call-log-row:hover { background-color: #f8f9fa; }
+                .call-log-row:hover { background-color: #f8f9fa !important; }
                 .skeleton-box {
                     border-radius: 6px;
                     background: linear-gradient(90deg, #eef1f4 25%, #e3e7eb 50%, #eef1f4 75%);
