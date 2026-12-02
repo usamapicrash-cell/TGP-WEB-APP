@@ -4,86 +4,15 @@ import { useDispatch, useSelector } from 'react-redux';
 import { logOut } from '../store';
 import api from '../api/axios';
 import { useCall } from '../context/CallingContext';
-
-const MissedCallAudioPlayer = ({ logId }) => {
-    const [audioUrl, setAudioUrl] = useState(null);
-    const [loading, setLoading] = useState(false);
-    const [error, setError] = useState(false);
-
-    useEffect(() => {
-        return () => {
-            if (audioUrl) URL.revokeObjectURL(audioUrl);
-        };
-    }, [audioUrl]);
-
-    const handleLoad = async (e) => {
-        e.stopPropagation();
-        if (audioUrl || loading) return;
-        setLoading(true);
-        setError(false);
-        try {
-            const res = await api.get(`/communications/call-logs/${logId}/voicemail`, {
-                responseType: 'blob'
-            });
-            setAudioUrl(URL.createObjectURL(res.data));
-        } catch (err) {
-            console.error('Voicemail audio load error:', err);
-            setError(true);
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    if (audioUrl) {
-        return (
-            <audio
-                controls
-                autoPlay
-                src={audioUrl}
-                onClick={(e) => e.stopPropagation()}
-                style={{ height: '30px', width: '100%' }}
-            />
-        );
-    }
-
-    return (
-        <div className="d-flex align-items-center gap-2" onClick={(e) => e.stopPropagation()}>
-            <button
-                type="button"
-                className="btn btn-sm rounded-pill px-2 py-1 d-inline-flex align-items-center gap-1"
-                style={{
-                    backgroundColor: '#f3e8ff',
-                    color: '#7c3aed',
-                    fontSize: '0.72rem',
-                    fontWeight: 600,
-                    border: 'none'
-                }}
-                onClick={handleLoad}
-                disabled={loading}
-            >
-                {loading ? (
-                    <>
-                        <span className="spinner-border spinner-border-sm" style={{ width: '11px', height: '11px' }} />
-                        Loading...
-                    </>
-                ) : (
-                    <>
-                        <i className="bi bi-play-circle-fill"></i>
-                        Play Voicemail
-                    </>
-                )}
-            </button>
-            {error && <span className="text-danger" style={{ fontSize: '0.68rem' }}>Audio error</span>}
-        </div>
-    );
-};
+import VoicemailPlayer from '../components/VoicemailPlayer';
 
 const AdminLayout = () => {
     const { user } = useSelector((state) => state.auth);
     const {
         missedCalls,
         unreadMissedCount,
-        markMissedCallsSeen
+        markMissedCallsSeen,
+        dismissSeenMissedCalls
     } = useCall();
     const location = useLocation();
     const dispatch = useDispatch();
@@ -140,6 +69,11 @@ const AdminLayout = () => {
         }, 30000);
         return () => clearInterval(interval);
     }, []);
+
+    // Missed-calls dropdown band hote hi dekhi hui calls top bar se hat jati hain (history Dialer me rehti hai)
+    useEffect(() => {
+        if (!showMissedCalls) dismissSeenMissedCalls();
+    }, [showMissedCalls]);
 
     // 4. Close Dropdowns on outside click
     useEffect(() => {
@@ -419,10 +353,10 @@ const AdminLayout = () => {
                                 >
                                     <div className="p-3 border-bottom d-flex justify-content-between align-items-center bg-light">
                                         <div className="d-flex align-items-center gap-2">
-                                            <i className="bi bi-telephone-x-fill text-danger"></i>
+                                            {/*<i className="bi bi-telephone-x-fill text-danger"></i>*/}
                                             <h6 className="mb-0 fw-bold small text-dark">Missed Calls & Voicemails</h6>
                                         </div>
-                                        <button
+                                        {/*<button
                                             type="button"
                                             className="btn btn-link btn-sm p-0 text-decoration-none fw-semibold"
                                             style={{ fontSize: '0.72rem' }}
@@ -432,7 +366,7 @@ const AdminLayout = () => {
                                             }}
                                         >
                                             Open Dialer
-                                        </button>
+                                        </button>*/}
                                     </div>
 
                                     <div style={{ maxHeight: '340px', overflowY: 'auto' }}>
@@ -448,7 +382,7 @@ const AdminLayout = () => {
                                                             {log.client_name || log.phone_number || log.phone || log.from || 'Unknown caller'}
                                                         </span>
                                                         <div className="d-flex align-items-center gap-1 flex-shrink-0">
-                                                            {log.voicemail_url && (
+                                                            {(log.has_voicemail || log.voicemail_url) && (
                                                                 <span
                                                                     className="badge rounded-pill"
                                                                     style={{ backgroundColor: '#f3e8ff', color: '#7c3aed', fontSize: '0.62rem' }}
@@ -472,10 +406,14 @@ const AdminLayout = () => {
                                                         </small>
                                                     )}
 
-                                                    {log.voicemail_url && (
+                                                    {(log.has_voicemail || log.voicemail_url) ? (
                                                         <div className="mt-1">
-                                                            <MissedCallAudioPlayer logId={log.id} />
+                                                            <VoicemailPlayer logId={log.id} duration={log.voicemail_duration} fullWidth />
                                                         </div>
+                                                    ) : (
+                                                        <span className="badge rounded-pill bg-danger-subtle text-danger" style={{ fontSize: '0.62rem' }}>
+                                                            Missed call
+                                                        </span>
                                                     )}
                                                 </div>
                                             ))

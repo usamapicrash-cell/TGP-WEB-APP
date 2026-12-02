@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useCall } from '../../context/CallingContext';
+import VoicemailPlayer from '../../components/VoicemailPlayer';
 import api from '../../api/axios';
 
 const CALL_LOG_ENDPOINT = '/communications/call-logs';
@@ -97,7 +98,13 @@ const statusMeta = (status) => {
     if (['busy', 'remote_busy'].includes(s)) {
         return { icon: 'bi-slash-circle-fill', color: '#ed6a10', label: 'Busy' };
     }
-    if (['failed', 'rejected', 'declined', 'cancelled', 'canceled'].includes(s)) {
+    if (['rejected', 'declined'].includes(s)) {
+        return { icon: 'bi-x-circle-fill', color: '#d52b1e', label: 'Declined' };
+    }
+    if (['cancelled', 'canceled'].includes(s)) {
+        return { icon: 'bi-x-circle-fill', color: '#94a3b8', label: 'Cancelled' };
+    }
+    if (['failed'].includes(s)) {
         return { icon: 'bi-x-circle-fill', color: '#d52b1e', label: 'Failed' };
     }
     return { icon: 'bi-telephone-fill', color: '#94a3b8', label: status || 'Unknown' };
@@ -122,87 +129,6 @@ const formatWhen = (iso) => {
     return `${date.toLocaleDateString([], { day: '2-digit', month: 'short' })}, ${time}`;
 };
 
-/* ---------------- Authenticated Inline Voicemail Player ---------------- */
-const VoicemailPlayer = ({ logId, duration }) => {
-    const [audioUrl, setAudioUrl] = useState(null);
-    const [loading, setLoading] = useState(false);
-    const [error, setError] = useState(false);
-
-    useEffect(() => {
-        return () => {
-            if (audioUrl) URL.revokeObjectURL(audioUrl);
-        };
-    }, [audioUrl]);
-
-    const handleLoadAudio = async (e) => {
-        e.stopPropagation();
-        if (audioUrl || loading) return;
-
-        setLoading(true);
-        setError(false);
-        try {
-            const res = await api.get(`/communications/call-logs/${logId}/voicemail`, {
-                responseType: 'blob',
-            });
-            const url = URL.createObjectURL(res.data);
-            setAudioUrl(url);
-        } catch (err) {
-            console.error('Voicemail load error:', err);
-            setError(true);
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    return (
-        <div
-            className="mt-2 pt-2 border-top d-flex align-items-center gap-2"
-            onClick={(e) => e.stopPropagation()}
-        >
-            {!audioUrl ? (
-                <button
-                    type="button"
-                    className="btn btn-sm d-inline-flex align-items-center gap-1 rounded-pill px-2 py-1"
-                    style={{
-                        backgroundColor: '#f3e8ff',
-                        color: '#7c3aed',
-                        fontSize: '0.72rem',
-                        fontWeight: 600,
-                        border: 'none',
-                    }}
-                    onClick={handleLoadAudio}
-                    disabled={loading}
-                >
-                    {loading ? (
-                        <>
-                            <span className="spinner-border spinner-border-sm" style={{ width: '11px', height: '11px' }} />
-                            Loading voicemail...
-                        </>
-                    ) : (
-                        <>
-                            <i className="bi bi-play-circle-fill"></i>
-                            Play Voicemail {duration ? `(${formatDuration(duration)})` : ''}
-                        </>
-                    )}
-                </button>
-            ) : (
-                <audio
-                    controls
-                    autoPlay
-                    src={audioUrl}
-                    style={{ height: '30px', width: '100%', maxWidth: '280px' }}
-                />
-            )}
-
-            {error && (
-                <span className="text-danger" style={{ fontSize: '0.68rem' }}>
-                    Failed to load audio
-                </span>
-            )}
-        </div>
-    );
-};
-
 /* ---------------- Skeleton row for loading state ---------------- */
 const LogRowSkeleton = () => (
     <div className="d-flex align-items-center gap-3 px-2 px-md-3 py-2 mb-1">
@@ -219,10 +145,24 @@ const LogRowSkeleton = () => (
 );
 
 /* ============================================================
-   CALL LOG PANEL
+   CALL LOG PANEL  (tabs: All / Missed / Voicemail)
    ============================================================ */
+const TABS = [
+    { key: 'all', label: 'All' },
+    { key: 'missed', label: 'Missed' },
+    { key: 'voicemail', label: 'Voicemail' },
+];
+
+const EMPTY_TEXT = {
+    all: ['No call history yet', 'Your incoming, outgoing, and voicemail logs will appear here'],
+    missed: ['No missed calls', 'Missed incoming calls will appear here'],
+    voicemail: ['No voicemails', 'Messages left by callers will appear here'],
+};
+
 const CallLogPanel = ({ refreshToken, onRedial }) => {
+    const [tab, setTab] = useState('all');
     const [logs, setLogs] = useState([]);
+    const [missedUnseen, setMissedUnseen] = useState(0);
     const [loading, setLoading] = useState(true);
     const [fetchError, setFetchError] = useState(false);
     const isMountedRef = useRef(true);
@@ -234,38 +174,85 @@ const CallLogPanel = ({ refreshToken, onRedial }) => {
         };
     }, []);
 
-    const fetchLogs = useCallback(async () => {
-        setLoading(true);
+    // silent = true: spinner/skeleton dikhaye bina background refresh (polling)
+    const fetchLogs = useCallback(async (silent = false) => {
+        if (!silent) setLoading(true);
         setFetchError(false);
         try {
-            const res = await api.get(CALL_LOG_ENDPOINT, { params: { limit: 30 } });
+            const res = await api.get(CALL_LOG_ENDPOINT, { params: { limit: 30, type: tab } });
             const data = Array.isArray(res.data) ? res.data : (res.data?.data || []);
             if (!isMountedRef.current) return;
             setLogs(data);
+            if (typeof res.data?.missed_unseen === 'number') setMissedUnseen(res.data.missed_unseen);
         } catch (err) {
             console.error('Call log fetch error:', err);
             if (!isMountedRef.current) return;
-            setLogs([]);
+            if (!silent) setLogs([]);
             setFetchError(true);
         } finally {
-            if (isMountedRef.current) setLoading(false);
+            if (isMountedRef.current && !silent) setLoading(false);
         }
-    }, []);
+    }, [tab]);
 
     useEffect(() => {
         fetchLogs();
     }, [fetchLogs, refreshToken]);
 
+    // Voicemail recording call khatam hone ke baad aati hai — halka background refresh
+    useEffect(() => {
+        const id = setInterval(() => fetchLogs(true), 30000);
+        return () => clearInterval(id);
+    }, [fetchLogs]);
+
+    const [emptyTitle, emptySub] = EMPTY_TEXT[tab];
+
     return (
         <div className="card border-0 shadow-sm h-100" style={{ borderRadius: '14px', overflow: 'hidden' }}>
-            <div className="d-flex align-items-center justify-content-between px-3 py-2 border-bottom bg-white">
+            <div className="d-flex align-items-center justify-content-between px-3 py-2 border-bottom bg-white gap-2 flex-wrap">
                 <div className="d-flex align-items-center gap-2">
                     <i className="bi bi-clock-history" style={{ color: BRAND_BLUE, fontSize: '1rem' }}></i>
                     <span className="fw-bold small" style={{ color: DARK_TEXT }}>Call Log</span>
                 </div>
+
+                {/* Tabs */}
+                <div className="d-flex align-items-center gap-1">
+                    {TABS.map((t) => {
+                        const active = tab === t.key;
+                        return (
+                            <button
+                                key={t.key}
+                                type="button"
+                                className="btn btn-sm rounded-pill px-3 py-1 d-inline-flex align-items-center gap-1"
+                                style={{
+                                    fontSize: '0.72rem',
+                                    fontWeight: 600,
+                                    border: 'none',
+                                    backgroundColor: active ? BRAND_BLUE : '#f1f3f5',
+                                    color: active ? '#fff' : '#6c757d',
+                                }}
+                                onClick={() => setTab(t.key)}
+                            >
+                                {t.label}
+                                {t.key === 'missed' && missedUnseen > 0 && (
+                                    <span
+                                        className="badge rounded-pill"
+                                        style={{
+                                            backgroundColor: active ? '#fff' : '#d52b1e',
+                                            color: active ? '#d52b1e' : '#fff',
+                                            fontSize: '0.6rem',
+                                        }}
+                                    >
+                                        {missedUnseen}
+                                    </span>
+                                )}
+                            </button>
+                        );
+                    })}
+                </div>
+
                 <button
                     className="btn btn-sm text-muted border-0 p-1"
-                    onClick={fetchLogs}
+                    onClick={() => fetchLogs()}
                     title="Refresh"
                     disabled={loading}
                 >
@@ -291,12 +278,10 @@ const CallLogPanel = ({ refreshToken, onRedial }) => {
                             style={{ fontSize: '2rem', opacity: 0.5 }}
                         ></i>
                         <div className="fw-semibold" style={{ fontSize: '0.88rem', color: '#868e96' }}>
-                            {fetchError ? 'Unable to load call history' : 'No call history yet'}
+                            {fetchError ? 'Unable to load call history' : emptyTitle}
                         </div>
                         <small style={{ fontSize: '0.74rem', color: '#adb5bd' }}>
-                            {fetchError
-                                ? 'Click the refresh button to try again'
-                                : 'Your incoming, outgoing, and voicemail logs will appear here'}
+                            {fetchError ? 'Click the refresh button to try again' : emptySub}
                         </small>
                     </div>
                 )}
@@ -307,8 +292,8 @@ const CallLogPanel = ({ refreshToken, onRedial }) => {
                     const isOutbound = (log.direction || 'outbound').toLowerCase() === 'outbound';
                     const number = log.phone_number || log.number || 'Unknown';
                     const name = log.client_name || log.name;
-                    const hasVoicemail = Boolean(log.voicemail_url);
-                    const isUnseen = log.is_seen === false;
+                    const hasVoicemail = Boolean(log.has_voicemail || log.voicemail_url);
+                    const isUnseen = log.is_seen === false && !isOutbound;
 
                     return (
                         <div
@@ -381,8 +366,14 @@ const CallLogPanel = ({ refreshToken, onRedial }) => {
                                 </div>
                             </div>
 
+                            {/* Voicemail audio (sirf jis call ka voicemail ho) */}
                             {hasVoicemail && (
-                                <VoicemailPlayer logId={log.id} duration={log.voicemail_duration} />
+                                <div
+                                    className="mt-2 pt-2 border-top"
+                                    onClick={(e) => e.stopPropagation()}
+                                >
+                                    <VoicemailPlayer logId={log.id} duration={log.voicemail_duration} />
+                                </div>
                             )}
                         </div>
                     );
@@ -422,15 +413,26 @@ const Dialer = () => {
     const maxLen = countryCodeOn ? 10 : 15;
     const { valid, message } = validatePhone(localDigits, countryCodeOn);
     const fullNumber = buildFullNumber(localDigits, countryCodeOn);
-    const isBusy = callState.status !== 'idle';
 
+    // 'ended' (client ne cut kiya wala panel) busy nahi hai — naya call karna allowed hai
+    const isBusy = callState.status !== 'idle' && callState.status !== 'ended';
+
+    // Call khatam hote hi (idle ya ended) call log refresh
     useEffect(() => {
         const prev = prevStatusRef.current;
-        if (prev !== 'idle' && callState.status === 'idle') {
-            const t = setTimeout(() => setRefreshToken((n) => n + 1), 1500);
-            return () => clearTimeout(t);
-        }
         prevStatusRef.current = callState.status;
+
+        const wasLive = prev !== 'idle' && prev !== 'ended';
+        const nowDone = callState.status === 'idle' || callState.status === 'ended';
+
+        if (wasLive && nowDone) {
+            const t1 = setTimeout(() => setRefreshToken((n) => n + 1), 1500);
+            const t2 = setTimeout(() => setRefreshToken((n) => n + 1), 15000); // voicemail recording ke liye
+            return () => {
+                clearTimeout(t1);
+                clearTimeout(t2);
+            };
+        }
     }, [callState.status]);
 
     const appendDigit = (digit) => {
