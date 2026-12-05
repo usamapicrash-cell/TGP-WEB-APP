@@ -419,8 +419,20 @@ const WorkOrder = () => {
             </div>
 
             <style>{`
+<<<<<<< HEAD
                 /* ===== Page: normal scroll ===== */
                 .wo-page { background-color: #f8f9fa; }
+=======
+                /* ===== Page: screen me fit, list ke andar scroll ===== */
+                .wo-page {
+                    // --wo-offset: 110px; /* top navbar + parent padding — gap/scroll aaye to adjust karo */
+                    // height: calc(100vh - var(--wo-offset));
+                    // height: calc(100dvh - var(--wo-offset));
+                    // min-height: 460px;
+                    display: flex; flex-direction: column;
+                    background-color: #f8f9fa;
+                }
+>>>>>>> 6fb93815fa3830d5da25ca5922b20d466b84bdc9
                 .wo-head, .wo-toolbar { flex-shrink: 0; }
 
                 .wo-chip {
@@ -479,7 +491,11 @@ const WorkOrder = () => {
                 .wo-clear:hover { background: #e9edf3; color: ${DARK_TEXT}; }
 
                 /* ===== List ===== */
+<<<<<<< HEAD
                 .wo-list { padding: 4px 2px 8px; margin-top: 4px; }
+=======
+                .wo-list {  padding: 4px 2px 8px; margin-top: 4px; }
+>>>>>>> 6fb93815fa3830d5da25ca5922b20d466b84bdc9
                 .wo-list::-webkit-scrollbar { width: 5px; }
                 .wo-list::-webkit-scrollbar-thumb { background: #cbd5e0; border-radius: 10px; }
 
@@ -608,6 +624,7 @@ const WorkOrder = () => {
 
                 @media (max-width: 575.98px) {
                     .wo-page { padding-left: 10px !important; padding-right: 10px !important; }
+<<<<<<< HEAD
 
                     /* header: title upar, chip + refresh neeche ek row me */
                     .wo-head > div:first-child { flex: 1 1 100%; }
@@ -630,6 +647,13 @@ const WorkOrder = () => {
                     .wo-meta { flex-direction: column; align-items: flex-start; gap: 2px; }
                     .wo-addr { width: 100%; }
                     .wo-step-label { white-space: normal; font-size: .54rem; letter-spacing: 0; line-height: 1.15; padding: 0 2px; }
+=======
+                    .wo-select select { max-width: 110px; }
+                    .wo-meta { flex-direction: column; align-items: flex-start; gap: 2px; }
+                    .wo-addr { width: 100%; }
+                    .wo-segment { width: 100%; }
+                    .wo-seg-btn { flex: 1; justify-content: center; padding: 6px 8px; }
+>>>>>>> 6fb93815fa3830d5da25ca5922b20d466b84bdc9
                 }
             `}</style>
         </div>

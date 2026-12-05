@@ -13,7 +13,11 @@ const Pagination = ({ pagination, currentPage, onPageChange }) => {
     };
 
     return (
+<<<<<<< HEAD
         <div className="d-flex justify-content-between align-items-center mt-2 px-3 py-2 bg-white rounded-4 shadow-sm">
+=======
+        <div className="d-flex justify-content-between align-items-center mt-4 px-3 py-2 bg-white rounded-4 shadow-sm">
+>>>>>>> 6fb93815fa3830d5da25ca5922b20d466b84bdc9
             {/* Left Side: Dynamic Info */}
             <div className="text-muted small">
                 Showing <span className="text-dark fw-bold">{pagination.from}-{pagination.to}</span> of <span className="text-dark fw-bold">{pagination.total}</span>
