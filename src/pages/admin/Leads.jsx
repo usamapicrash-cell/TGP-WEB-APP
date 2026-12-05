@@ -50,7 +50,7 @@ const RowSkeleton = () => (
         <div className="skeleton-box" style={{ width: '70px', height: '14px' }} />
         <div>
             <div className="skeleton-box mb-2" style={{ width: '120px', height: '13px' }} />
-            <div className="skeleton-box" style={{ width: '70px', height: '10px' }} />
+            {/*<div className="skeleton-box" style={{ width: '70px', height: '10px' }} />*/}
         </div>
         <div className="skeleton-box" style={{ width: '70px', height: '12px' }} />
         <div className="skeleton-box" style={{ width: '56px', height: '20px', borderRadius: '999px' }} />
@@ -523,11 +523,13 @@ const AdminLeads = () => {
 
                 /* ===== Card + rows ===== */
                 .ld-card {
-                    flex: 1; min-height: 0; display: flex; flex-direction: column; margin-top: 2px;
-                    background: #fff; border: 1px solid #eef1f5; border-radius: 18px; overflow: hidden;
+                    margin-top: 2px;
+                    background: #fff; border: 1px solid #eef1f5; border-radius: 18px;
                     box-shadow: 0 1px 2px rgba(16,24,40,.04), 0 8px 24px rgba(16,24,40,.05);
                 }
-                .ld-body { flex: 1; min-height: 0; overflow-y: auto; }
+                .ld-body { 
+                         
+                }
                 .ld-body::-webkit-scrollbar { width: 5px; }
                 .ld-body::-webkit-scrollbar-thumb { background: #cbd5e0; border-radius: 10px; }
 
