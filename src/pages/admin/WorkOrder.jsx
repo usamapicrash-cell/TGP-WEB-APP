@@ -421,10 +421,10 @@ const WorkOrder = () => {
             <style>{`
                 /* ===== Page: screen me fit, list ke andar scroll ===== */
                 .wo-page {
-                    --wo-offset: 110px; /* top navbar + parent padding — gap/scroll aaye to adjust karo */
-                    height: calc(100vh - var(--wo-offset));
-                    height: calc(100dvh - var(--wo-offset));
-                    min-height: 460px;
+                    // --wo-offset: 110px; /* top navbar + parent padding — gap/scroll aaye to adjust karo */
+                    // height: calc(100vh - var(--wo-offset));
+                    // height: calc(100dvh - var(--wo-offset));
+                    // min-height: 460px;
                     display: flex; flex-direction: column;
                     background-color: #f8f9fa;
                 }
