@@ -4,7 +4,10 @@ import SiteVisitModal from '../../modal/SiteVisitModal';
 import AdminCalendar from '../../calendarAttach'; 
 import { toast } from 'react-hot-toast';
 
-const SiteVisitsTab = ({ leadId }) => {
+// ensureGlazierAssigned: LeadDetailView se aata hai. Glazier assigned na ho to false return karta hai
+// (error toast + Assign Glaziers highlight wahi dikha deta hai). Work-order page par ye prop nahi aata,
+// wahan validation skip hoti hai.
+const SiteVisitsTab = ({ leadId, ensureGlazierAssigned }) => {
     const [showModal, setShowModal] = useState(false);
     const [selectedVisit, setSelectedVisit] = useState(null);
     const [visits, setVisits] = useState([]);
@@ -59,6 +62,9 @@ const SiteVisitsTab = ({ leadId }) => {
     };
 
     const handleAddNew = () => {
+        // Naya visit log karne se pehle kam az kam ek glazier assigned hona chahiye
+        if (ensureGlazierAssigned && !ensureGlazierAssigned('logging a site visit')) return;
+
         setSelectedVisit(null);
         setShowModal(true);
     };

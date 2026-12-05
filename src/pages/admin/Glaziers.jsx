@@ -1,22 +1,58 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import api from '../../api/axios';
 import { notify } from '../../utils/notifier';
 import CreateGlazierModal from './modal/CreateGlazierModal';
 
+const BRAND_BLUE = 'var(--primary-blue, #0077c5)';
+const BRAND_NAVY = '#34497e';
+const BRAND_TINT = 'rgba(43, 58, 103, 0.08)';
+const DARK_TEXT = '#393a3d';
+const RED = '#d52b1e';
+
+const getInitials = (name) =>
+    (name || '')
+        .split(' ')
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((n) => n[0].toUpperCase())
+        .join('') || 'G';
+
+const formatDate = (iso) => {
+    if (!iso) return 'N/A';
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? 'N/A' : d.toLocaleDateString('en-GB');
+};
+
+const RowSkeleton = () => (
+    <div className="mg-row mg-row-skel">
+        <div className="d-flex align-items-center gap-3">
+            <div className="skeleton-box flex-shrink-0" style={{ width: '40px', height: '40px', borderRadius: '50%' }} />
+            <div className="skeleton-box" style={{ width: '120px', height: '12px' }} />
+        </div>
+        <div className="skeleton-box" style={{ width: '70%', height: '12px' }} />
+        <div className="skeleton-box" style={{ width: '60%', height: '12px' }} />
+        <div className="skeleton-box" style={{ width: '60%', height: '12px' }} />
+        <div />
+    </div>
+);
+
 const Glaziers = () => {
     const [glaziers, setGlaziers] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [fetchError, setFetchError] = useState(false);
     const [searchTerm, setSearchTerm] = useState('');
     const [showModal, setShowModal] = useState(false);
     const [selectedGlazier, setSelectedGlazier] = useState(null);
 
     const fetchGlaziers = async () => {
         setLoading(true);
+        setFetchError(false);
         try {
             const res = await api.get('/users?role=glazier');
             setGlaziers(res.data);
         } catch (err) {
-            notify.error("Failed to load glaziers");
+            setFetchError(true);
+            notify.error('Failed to load glaziers');
         } finally {
             setLoading(false);
         }
@@ -43,7 +79,7 @@ const Glaziers = () => {
                 notify.success(`${name} suspended successfully`);
                 fetchGlaziers();
             } catch (err) {
-                notify.error("Action failed");
+                notify.error('Action failed');
             }
         }
     };
@@ -55,194 +91,303 @@ const Glaziers = () => {
                 await api.post(`/users/${id}/reset-password`);
                 notify.success(`Password reset instructions sent to ${name}`);
             } catch (err) {
-                notify.error("Failed to send reset password request");
+                notify.error('Failed to send reset password request');
             }
         }
     };
 
-    const filteredGlaziers = glaziers.filter(g => 
-        g.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
-        g.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (g.phone && g.phone.toLowerCase().includes(searchTerm.toLowerCase()))
-    );
+    const filteredGlaziers = useMemo(() => {
+        const q = searchTerm.trim().toLowerCase();
+        if (!q) return glaziers;
+        return glaziers.filter(
+            (g) =>
+                (g.name || '').toLowerCase().includes(q) ||
+                (g.email || '').toLowerCase().includes(q) ||
+                (g.phone || '').toLowerCase().includes(q)
+        );
+    }, [glaziers, searchTerm]);
+
+    const isSearching = searchTerm.trim().length > 0;
 
     return (
-        <div className="p-2 p-md-3">
-            {/* Header Section */}
-            <div className="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center gap-3 mb-4">
+        <div className="mg-page container-fluid px-3 py-3 px-md-4">
+            {/* ---------------- Page header ---------------- */}
+            <div className="d-flex align-items-center justify-content-between flex-wrap gap-3 mb-3">
                 <div>
-                    <h4 className="fw-bold mb-0">Glaziers Management</h4>
-                    <p className="text-muted small mb-0">Manage your field workers and technicians</p>
+                    <h5 className="fw-bold mb-0" style={{ color: DARK_TEXT }}>Glaziers Management</h5>
+                    <p className="text-muted mb-0" style={{ fontSize: '.75rem' }}>
+                        Manage your field workers and technicians
+                    </p>
                 </div>
-                <div>
-                    <button 
-                        className="btn btn-primary px-4 d-inline-flex align-items-center justify-content-center gap-2"
-                        style={{ 
-                            backgroundColor: '#34497e', 
-                            border: 'none', 
-                            borderRadius: '8px', 
-                            height: '40px',
-                            whiteSpace: 'nowrap'
-                        }}
-                        onClick={() => setShowModal(true)}
-                    >
-                        <i className="bi bi-plus-lg"></i> Add New Glazier
-                    </button>
+                <button type="button" className="mg-add-btn" onClick={() => setShowModal(true)}>
+                    <i className="bi bi-plus-lg"></i> Add glazier
+                </button>
+            </div>
+
+            {/* ---------------- Toolbar: search + count ---------------- */}
+            <div className="mg-toolbar mb-3">
+                <div className="mg-search">
+                    <i className="bi bi-search"></i>
+                    <input
+                        type="text"
+                        placeholder="Search by name, email, or phone"
+                        value={searchTerm}
+                        onChange={(e) => setSearchTerm(e.target.value)}
+                    />
+                    {searchTerm && (
+                        <button type="button" className="mg-search-clear" onClick={() => setSearchTerm('')} title="Clear">
+                            <i className="bi bi-x-lg"></i>
+                        </button>
+                    )}
+                </div>
+                <div className="mg-count">
+                    <i className="bi bi-people"></i>
+                    <span>
+                        {isSearching ? `${filteredGlaziers.length} of ${glaziers.length}` : glaziers.length}
+                        {' '}glazier{glaziers.length === 1 ? '' : 's'}
+                    </span>
                 </div>
             </div>
 
-            {/* Stats & Search Row */}
-            <div className="row g-3 mb-4">
-                <div className="col-12 col-md-8">
-                    <div className="position-relative">
-                        <input 
-                            type="text" 
-                            className="form-control ps-4 border-0 shadow-sm" 
-                            placeholder="Search by name, email, or phone..." 
-                            style={{ borderRadius: '10px', height: '45px' }}
-                            value={searchTerm}
-                            onChange={(e) => setSearchTerm(e.target.value)}
-                        />
-                    </div>
+            {/* ---------------- List ---------------- */}
+            <div className="mg-card">
+                <div className="mg-row mg-head">
+                    <div>Name</div>
+                    <div>Email</div>
+                    <div>Phone</div>
+                    <div>Joined</div>
+                    <div className="text-end">Actions</div>
                 </div>
-                <div className="col-12 col-md-4">
-                    <div className="bg-white p-2 px-3 shadow-sm rounded-3 d-flex align-items-center justify-content-between" style={{ height: '45px' }}>
-                        <span className="small fw-bold text-muted">TOTAL GLAZIERS</span>
-                        <span className="badge bg-primary-subtle text-primary rounded-pill px-3">{glaziers.length}</span>
+
+                {loading && [...Array(5)].map((_, i) => <RowSkeleton key={i} />)}
+
+                {!loading && filteredGlaziers.length === 0 && (
+                    <div className="mg-empty">
+                        <div className="mg-empty-icon">
+                            <i className={`bi ${fetchError ? 'bi-exclamation-triangle' : isSearching ? 'bi-search' : 'bi-people'}`}></i>
+                        </div>
+                        <div className="fw-semibold" style={{ fontSize: '.92rem', color: '#64748b' }}>
+                            {fetchError ? 'Unable to load glaziers' : isSearching ? 'No glaziers match your search' : 'No glaziers yet'}
+                        </div>
+                        <small style={{ color: '#94a3b8' }}>
+                            {fetchError
+                                ? 'Check your connection and try again'
+                                : isSearching
+                                ? 'Try a different name, email, or phone number'
+                                : 'Add your first glazier to get started'}
+                        </small>
+                        {(fetchError || isSearching) && (
+                            <button
+                                type="button"
+                                className="mg-link-btn mt-2"
+                                onClick={() => (fetchError ? fetchGlaziers() : setSearchTerm(''))}
+                            >
+                                {fetchError ? 'Try again' : 'Clear search'}
+                            </button>
+                        )}
                     </div>
-                </div>
+                )}
+
+                {!loading &&
+                    filteredGlaziers.map((glazier) => (
+                        <div className="mg-row" key={glazier.id}>
+                            {/* Name */}
+                            <div className="mg-cell-name">
+                                <div className="mg-avatar">{getInitials(glazier.name)}</div>
+                                <span className="mg-name text-truncate">{glazier.name}</span>
+                                <div className="mg-actions mg-actions-mobile">
+                                    <ActionButtons
+                                        onEdit={() => handleEditClick(glazier)}
+                                        onReset={() => handleResetPassword(glazier.id, glazier.name)}
+                                        onDelete={() => handleSuspend(glazier.id, glazier.name)}
+                                    />
+                                </div>
+                            </div>
+
+                            {/* Email */}
+                            <div className="mg-cell mg-cell-email">
+                                <i className="bi bi-envelope"></i>
+                                <span className="text-truncate">{glazier.email}</span>
+                            </div>
+
+                            {/* Phone */}
+                            <div className="mg-cell">
+                                <i className="bi bi-telephone"></i>
+                                <span>{glazier.phone || 'N/A'}</span>
+                            </div>
+
+                            {/* Joined */}
+                            <div className="mg-cell">
+                                <i className="bi bi-calendar3"></i>
+                                <span>{formatDate(glazier.created_at)}</span>
+                            </div>
+
+                            {/* Desktop actions */}
+                            <div className="mg-actions mg-actions-desktop">
+                                <ActionButtons
+                                    onEdit={() => handleEditClick(glazier)}
+                                    onReset={() => handleResetPassword(glazier.id, glazier.name)}
+                                    onDelete={() => handleSuspend(glazier.id, glazier.name)}
+                                />
+                            </div>
+                        </div>
+                    ))}
+
+                {!loading && filteredGlaziers.length > 0 && (
+                    <div className="mg-foot">
+                        Showing {filteredGlaziers.length} {filteredGlaziers.length === 1 ? 'glazier' : 'glaziers'}
+                    </div>
+                )}
             </div>
 
-            {/* Content Section */}
-            <div className="card border-0 shadow-sm" style={{ borderRadius: '15px' }}>
-                <div className="card-body p-0">
-                    <div className="table-responsive">
-                        <table className="table table-hover align-middle mb-0">
-                            <thead className="bg-light d-none d-md-table-header-group">
-                                <tr>
-                                    <th className="ps-4 py-3 border-0 small fw-bold text-muted">NAME</th>
-                                    <th className="py-3 border-0 small fw-bold text-muted">EMAIL</th>
-                                    <th className="py-3 border-0 small fw-bold text-muted">PHONE</th>
-                                    <th className="py-3 border-0 small fw-bold text-muted">JOINED DATE</th>
-                                    <th className="py-3 border-0 text-end pe-4 small fw-bold text-muted">ACTIONS</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {loading ? (
-                                    <tr>
-                                        <td colSpan="5" className="text-center py-5">
-                                            <div className="spinner-border spinner-border-sm text-primary me-2" role="status"></div>
-                                            <span className="text-muted">Loading glaziers...</span>
-                                        </td>
-                                    </tr>
-                                ) : filteredGlaziers.length > 0 ? (
-                                    filteredGlaziers.map((glazier) => (
-                                        <tr key={glazier.id} className="d-flex flex-column d-md-table-row p-3 p-md-0 border-bottom border-md-0">
-                                            {/* Name & Avatar */}
-                                            <td className="ps-0 ps-md-4 border-0 border-md-bottom py-2 py-md-3">
-                                                <div className="d-flex align-items-center justify-content-between justify-content-md-start">
-                                                    <div className="d-flex align-items-center">
-                                                        <div className="bg-primary-subtle text-primary rounded-circle d-flex align-items-center justify-content-center fw-bold me-3 flex-shrink-0" style={{ width: '38px', height: '38px', fontSize: '0.8rem' }}>
-                                                            {glazier.name ? glazier.name.split(' ').map(n => n[0]).join('') : 'G'}
-                                                        </div>
-                                                        <span className="fw-semibold text-dark">{glazier.name}</span>
-                                                    </div>
-
-                                                    {/* Mobile Dropdown Menu inside name row */}
-                                                    <div className="dropdown d-md-none">
-                                                        <button className="btn btn-link text-muted p-0 shadow-none" data-bs-toggle="dropdown">
-                                                            <i className="bi bi-three-dots-vertical fs-5"></i>
-                                                        </button>
-                                                        <ul className="dropdown-menu dropdown-menu-end border-0 shadow p-2" style={{ borderRadius: '10px' }}>
-                                                            <li>
-                                                                <button className="dropdown-item rounded-2 py-2 small d-flex align-items-center gap-2" onClick={() => handleEditClick(glazier)}>
-                                                                    <i className="bi bi-pencil text-primary"></i> Edit Glazier
-                                                                </button>
-                                                            </li>
-                                                            <li>
-                                                                <button className="dropdown-item rounded-2 py-2 small d-flex align-items-center gap-2" onClick={() => handleResetPassword(glazier.id, glazier.name)}>
-                                                                    <i className="bi bi-key text-warning"></i> Reset Password
-                                                                </button>
-                                                            </li>
-                                                            <li><hr className="dropdown-divider" /></li>
-                                                            <li>
-                                                                <button className="dropdown-item rounded-2 py-2 small d-flex align-items-center gap-2 text-danger" onClick={() => handleSuspend(glazier.id, glazier.name)}>
-                                                                    <i className="bi bi-trash"></i> Suspend Access
-                                                                </button>
-                                                            </li>
-                                                        </ul>
-                                                    </div>
-                                                </div>
-                                            </td>
-
-                                            {/* Email */}
-                                            <td className="text-muted border-0 border-md-bottom py-1 py-md-3 small ps-0 ps-md-2">
-                                                <span className="d-md-none fw-bold me-2 text-dark">Email:</span>
-                                                {glazier.email}
-                                            </td>
-
-                                            {/* Phone Number */}
-                                            <td className="text-muted border-0 border-md-bottom py-1 py-md-3 small ps-0 ps-md-2">
-                                                <span className="d-md-none fw-bold me-2 text-dark">Phone:</span>
-                                                {glazier.phone || 'N/A'}
-                                            </td>
-
-                                            {/* Joined Date */}
-                                            <td className="text-muted border-0 border-md-bottom py-1 py-md-3 small ps-0 ps-md-2">
-                                                <span className="d-md-none fw-bold me-2 text-dark">Joined:</span>
-                                                {glazier.created_at ? new Date(glazier.created_at).toLocaleDateString('en-GB') : 'N/A'}
-                                            </td>
-
-                                            {/* Desktop Actions */}
-                                            <td className="text-end pe-4 d-none d-md-table-cell border-0 border-md-bottom">
-                                                <div className="dropdown">
-                                                    <button className="btn btn-link text-muted p-0 shadow-none" data-bs-toggle="dropdown">
-                                                        <i className="bi bi-three-dots-vertical fs-5"></i>
-                                                    </button>
-                                                    <ul className="dropdown-menu dropdown-menu-end border-0 shadow-sm p-2" style={{ borderRadius: '10px' }}>
-                                                        <li>
-                                                            <button className="dropdown-item rounded-2 py-2 small d-flex align-items-center gap-2" onClick={() => handleEditClick(glazier)}>
-                                                                <i className="bi bi-pencil text-primary"></i> Edit Glazier
-                                                            </button>
-                                                        </li>
-                                                        <li>
-                                                            <button className="dropdown-item rounded-2 py-2 small d-flex align-items-center gap-2" onClick={() => handleResetPassword(glazier.id, glazier.name)}>
-                                                                <i className="bi bi-key text-warning"></i> Reset Password
-                                                            </button>
-                                                        </li>
-                                                        <li><hr className="dropdown-divider" /></li>
-                                                        <li>
-                                                            <button className="dropdown-item rounded-2 py-2 small d-flex align-items-center gap-2 text-danger" onClick={() => handleSuspend(glazier.id, glazier.name)}>
-                                                                <i className="bi bi-trash"></i> Suspend Access
-                                                            </button>
-                                                        </li>
-                                                    </ul>
-                                                </div>
-                                            </td>
-                                        </tr>
-                                    ))
-                                ) : (
-                                    <tr>
-                                        <td colSpan="5" className="text-center py-5 text-muted">
-                                            <i className="bi bi-people fs-2 d-block mb-2"></i>
-                                            No glaziers found.
-                                        </td>
-                                    </tr>
-                                )}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
-
-            <CreateGlazierModal 
-                show={showModal} 
-                onClose={handleCloseModal} 
-                onGlazierCreated={fetchGlaziers} 
-                selectedData={selectedGlazier} 
+            <CreateGlazierModal
+                show={showModal}
+                onClose={handleCloseModal}
+                onGlazierCreated={fetchGlaziers}
+                selectedData={selectedGlazier}
             />
+
+            <style>{`
+                .mg-page { background-color: #f8f9fa; min-height: 100%; }
+
+                /* ===== Add button ===== */
+                .mg-add-btn {
+                    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+                    height: 40px; padding: 0 20px; border: 0; border-radius: 14px; white-space: nowrap;
+                    background: ${BRAND_NAVY}; color: #fff; font-weight: 700; font-size: .85rem;
+                    box-shadow: 0 6px 14px rgba(16,24,40,.14); transition: transform .1s ease, filter .15s ease;
+                }
+                .mg-add-btn:hover { filter: brightness(1.08); }
+                .mg-add-btn:active { transform: scale(.98); }
+
+                /* ===== Toolbar ===== */
+                .mg-toolbar { display: flex; gap: 12px; align-items: center; }
+                .mg-search {
+                    flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px;
+                    background: #fff; border: 1.5px solid #e5e9f0; border-radius: 14px; color: #94a3b8;
+                    transition: border-color .2s ease, box-shadow .2s ease;
+                }
+                .mg-search:focus-within { border-color: ${BRAND_BLUE}; box-shadow: 0 0 0 3px ${BRAND_TINT}; }
+                .mg-search input {
+                    flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font-size: .88rem; color: ${DARK_TEXT};
+                }
+                .mg-search-clear {
+                    border: 0; background: transparent; color: #94a3b8; width: 28px; height: 28px; border-radius: 50%;
+                    display: inline-flex; align-items: center; justify-content: center; font-size: .75rem; flex-shrink: 0;
+                }
+                .mg-search-clear:hover { background: #e9edf3; color: ${DARK_TEXT}; }
+                .mg-count {
+                    display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px; flex-shrink: 0;
+                    background: ${BRAND_TINT}; color: ${BRAND_NAVY}; border: 1px solid rgba(43,58,103,.15);
+                    border-radius: 14px; font-size: .8rem; font-weight: 600; white-space: nowrap;
+                }
+
+                /* ===== Card + rows ===== */
+                .mg-card {
+                    background: #fff; border: 1px solid #eef1f5; border-radius: 18px; overflow: hidden;
+                    box-shadow: 0 1px 2px rgba(16,24,40,.04), 0 8px 24px rgba(16,24,40,.05);
+                }
+                .mg-row {
+                    display: grid; align-items: center; column-gap: 16px;
+                    grid-template-columns: minmax(180px, 1.3fr) minmax(200px, 1.6fr) 150px 120px 130px;
+                    padding: 10px 20px; border-bottom: 1px solid #f1f4f8; transition: background-color .15s ease;
+                }
+                .mg-row:last-of-type { border-bottom: 0; }
+                .mg-row:not(.mg-head):not(.mg-row-skel):hover { background: #f6f8fb; }
+                .mg-head {
+                    padding-top: 12px; padding-bottom: 12px; background: #fcfdfe; border-bottom: 1px solid #eef1f5;
+                    font-size: .66rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #94a3b8;
+                }
+                .mg-cell-name { display: flex; align-items: center; gap: 12px; min-width: 0; }
+                .mg-avatar {
+                    width: 40px; height: 40px; border-radius: 50%; flex-shrink: 0;
+                    display: inline-flex; align-items: center; justify-content: center;
+                    background: ${BRAND_TINT}; color: ${BRAND_BLUE}; font-weight: 700; font-size: .8rem;
+                }
+                .mg-name { font-weight: 600; font-size: .9rem; color: ${DARK_TEXT}; }
+                .mg-cell {
+                    display: flex; align-items: center; gap: 8px; min-width: 0; font-size: .8rem; color: #64748b;
+                }
+                .mg-cell i { color: #b0b9c6; font-size: .8rem; flex-shrink: 0; }
+
+                /* ===== Action buttons ===== */
+                .mg-actions { display: flex; align-items: center; justify-content: flex-end; gap: 2px; }
+                .mg-act {
+                    width: 32px; height: 32px; border: 0; border-radius: 10px; background: transparent; color: #94a3b8;
+                    display: inline-flex; align-items: center; justify-content: center; font-size: .9rem;
+                    transition: background-color .15s ease, color .15s ease;
+                }
+                .mg-act:hover { background: #f1f3f5; color: ${DARK_TEXT}; }
+                .mg-act.edit:hover { background: ${BRAND_TINT}; color: ${BRAND_BLUE}; }
+                .mg-act.key:hover { background: #fff3e0; color: #ef6c00; }
+                .mg-act.del:hover { background: #fde8e6; color: ${RED}; }
+                .mg-actions-mobile { display: none; margin-left: auto; }
+
+                /* ===== Empty / footer ===== */
+                .mg-empty {
+                    min-height: 300px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+                    text-align: center; padding: 24px; gap: 4px;
+                }
+                .mg-empty-icon {
+                    width: 64px; height: 64px; border-radius: 50%; background: #f1f5f9; color: #94a3b8;
+                    display: inline-flex; align-items: center; justify-content: center; font-size: 1.6rem; margin-bottom: 8px;
+                }
+                .mg-link-btn {
+                    border: 0; background: ${BRAND_TINT}; color: ${BRAND_NAVY}; font-weight: 700; font-size: .8rem;
+                    padding: 7px 16px; border-radius: 999px;
+                }
+                .mg-link-btn:hover { filter: brightness(.95); }
+                .mg-foot {
+                    padding: 10px 18px; border-top: 1px solid #eef1f5; font-size: .7rem; color: #94a3b8;
+                    text-align: center; background: #fcfdfe;
+                }
+
+                .skeleton-box {
+                    border-radius: 6px;
+                    background: linear-gradient(90deg, #eef1f4 25%, #e3e7eb 50%, #eef1f4 75%);
+                    background-size: 200% 100%;
+                    animation: shimmer 1.4s infinite;
+                }
+                @keyframes shimmer { 0% { background-position: -200% 0; } 100% { background-position: 200% 0; } }
+
+                /* ===== Tablet: phone + joined chhote ===== */
+                @media (max-width: 991.98px) {
+                    .mg-row { grid-template-columns: minmax(150px, 1.2fr) minmax(160px, 1.4fr) 130px 100px 120px; column-gap: 12px; padding: 10px 14px; }
+                    .mg-cell i { display: none; }
+                }
+
+                /* ===== Mobile: har row ek card ===== */
+                @media (max-width: 767.98px) {
+                    .mg-toolbar { flex-direction: column; align-items: stretch; gap: 8px; }
+                    .mg-count { height: 36px; justify-content: center; }
+                    .mg-head { display: none; }
+                    .mg-row {
+                        grid-template-columns: 1fr; row-gap: 6px; padding: 14px 16px;
+                    }
+                    .mg-row-skel > div:nth-child(n+3) { display: none; }
+                    .mg-cell i { display: inline-block; }
+                    .mg-actions-desktop { display: none; }
+                    .mg-actions-mobile { display: flex; }
+                    .mg-cell-name { margin-bottom: 4px; }
+                    .mg-act { width: 36px; height: 36px; }
+                }
+            `}</style>
         </div>
     );
 };
+
+const ActionButtons = ({ onEdit, onReset, onDelete }) => (
+    <>
+        <button type="button" className="mg-act edit" title="Edit glazier" onClick={onEdit}>
+            <i className="bi bi-pencil"></i>
+        </button>
+        <button type="button" className="mg-act key" title="Reset password" onClick={onReset}>
+            <i className="bi bi-key"></i>
+        </button>
+        <button type="button" className="mg-act del" title="Suspend access" onClick={onDelete}>
+            <i className="bi bi-trash3"></i>
+        </button>
+    </>
+);
 
 export default Glaziers;

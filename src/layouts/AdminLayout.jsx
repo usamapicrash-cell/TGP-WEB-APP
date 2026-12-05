@@ -240,7 +240,7 @@ const AdminLayout = () => {
 
             {/* MAIN CONTENT AREA */}
             <main className="admin-main-wrapper flex-grow-1">
-                <header className="d-flex justify-content-between align-items-center border-bottom shadow-sm bg-white gap-2" style={{ padding: '10px 15px', position: 'sticky', top: 0, zIndex: 999 }}>
+                <header className="d-flex justify-content-between align-items-center border-bottom bg-white gap-2" style={{ padding: '9px 15px', position: 'sticky', top: 0, zIndex: 999 }}>
                     <div className="d-flex align-items-center gap-2 overflow-hidden">
                         <button
                             className="btn btn-light d-md-none border-0 p-1 px-2 flex-shrink-0"

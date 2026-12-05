@@ -37,6 +37,7 @@ const LeadDetailView = ({ lead, onBack, onJobCreated }) => {
     const [assignedIds, setAssignedIds] = useState(() => getInitialGlaziers(lead));
     const [updating, setUpdating] = useState(false);
     const [showDropdown, setShowDropdown] = useState(false);
+    const [glazierError, setGlazierError] = useState(false); // Convert to Job par glazier missing
     const dropdownRef = useRef(null);
 
     const [showModal, setShowModal] = useState(false);
@@ -49,6 +50,11 @@ const LeadDetailView = ({ lead, onBack, onJobCreated }) => {
         setCurrentLead(lead);
         setAssignedIds(getInitialGlaziers(lead));
     }, [lead]);
+
+    // Glazier assign ho jaye to error hata do
+    useEffect(() => {
+        if (assignedIds.length > 0) setGlazierError(false);
+    }, [assignedIds]);
 
     // Outside click to close dropdown menu
     useEffect(() => {
@@ -116,6 +122,32 @@ const LeadDetailView = ({ lead, onBack, onJobCreated }) => {
         saveAssignment(newSelected);
     };
 
+    // Kam az kam ek glazier assigned hona zaroori hai (Convert to Job + Log New Visit dono ke liye).
+    // `action` error message me aata hai, e.g. "converting to a job". true = aage barh sakte hain.
+    const ensureGlazierAssigned = (action = 'continuing') => {
+        if (updating) {
+            notify.error("Please wait while glazier assignment is being saved.");
+            return false;
+        }
+
+        if (assignedIds.length === 0) {
+            setGlazierError(true);
+            setShowDropdown(true); // user ko seedha dropdown dikha do
+            // Tab ke neeche se click hua ho to Assign Glaziers button ko view me le aao
+            dropdownRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            notify.error(`Please assign at least one glazier before ${action}.`);
+            return false;
+        }
+
+        return true;
+    };
+
+    // Convert to Job
+    const handleConvertClick = () => {
+        if (!ensureGlazierAssigned('converting to a job')) return;
+        setShowJobModal(true);
+    };
+
     const renderTabContent = () => {
         if (!currentLead) return null;
         const contractValue = currentLead.value || 0;
@@ -124,6 +156,7 @@ const LeadDetailView = ({ lead, onBack, onJobCreated }) => {
             lead: currentLead,
             leadValue: contractValue,
             orderId: currentLead.gjob?.id,
+            ensureGlazierAssigned,
             onUpdate: () => setCurrentLead(prev => ({ ...prev }))
         };
 
@@ -196,6 +229,17 @@ const LeadDetailView = ({ lead, onBack, onJobCreated }) => {
                     .glazier-item:hover {
                         background-color: #f8fafc;
                     }
+                    .assign-btn-error {
+                        border-color: #dc3545 !important;
+                        color: #dc3545 !important;
+                        box-shadow: 0 0 0 3px rgba(220, 53, 69, 0.15) !important;
+                        animation: assign-shake 0.4s ease;
+                    }
+                    @keyframes assign-shake {
+                        0%, 100% { transform: translateX(0); }
+                        20%, 60% { transform: translateX(-4px); }
+                        40%, 80% { transform: translateX(4px); }
+                    }
                     .nav-pill-btn {
                         border-radius: 8px;
                         font-size: 0.85rem;
@@ -251,8 +295,14 @@ const LeadDetailView = ({ lead, onBack, onJobCreated }) => {
                         {/* Selected Glaziers Badges List */}
                         <div className="d-flex align-items-center flex-wrap gap-1.5 mt-1">
                             {assignedIds.length === 0 ? (
-                                <span className="text-muted small italic" style={{ fontSize: '12px' }}>
-                                    <i className="bi bi-exclamation-circle me-1"></i>No glaziers assigned yet
+                                <span
+                                    className={`small italic ${glazierError ? 'text-danger fw-semibold' : 'text-muted'}`}
+                                    style={{ fontSize: '12px' }}
+                                >
+                                    <i className="bi bi-exclamation-circle me-1"></i>
+                                    {glazierError
+                                        ? 'At least one glazier must be assigned to convert this lead to a job'
+                                        : 'No glaziers assigned yet'}
                                 </span>
                             ) : (
                                 assignedIds.map(id => {
@@ -294,12 +344,13 @@ const LeadDetailView = ({ lead, onBack, onJobCreated }) => {
                         {/* Modern Glazier Assign Dropdown */}
                         <div className="position-relative" ref={dropdownRef}>
                             <button
-                                className="btn btn-white border px-3 d-flex align-items-center gap-2 shadow-sm"
+                                key={glazierError ? 'assign-error' : 'assign-normal'} /* error par shake animation dobara chale */
+                                className={`btn btn-white border px-3 d-flex align-items-center gap-2 shadow-sm ${glazierError ? 'assign-btn-error' : ''}`}
                                 style={{ height: '38px', borderRadius: '8px', fontSize: '13px', fontWeight: 600, color: '#334155' }}
                                 onClick={() => setShowDropdown(!showDropdown)}
                                 disabled={updating}
                             >
-                                <i className="bi bi-people text-primary fs-6"></i>
+                                <i className={`bi bi-people fs-6 ${glazierError ? 'text-danger' : 'text-primary'}`}></i>
                                 <span>Assign Glaziers ({assignedIds.length})</span>
                                 <i className={`bi bi-chevron-${showDropdown ? 'up' : 'down'} ms-1 text-muted small`}></i>
                             </button>
@@ -350,9 +401,9 @@ const LeadDetailView = ({ lead, onBack, onJobCreated }) => {
                             <i className="bi bi-pencil-square me-2"></i> Edit
                         </button>
 
-                        {/* Convert Button */}
+                        {/* Convert Button (glazier validation ke sath) */}
                         <button 
-                            onClick={() => setShowJobModal(true)} 
+                            onClick={handleConvertClick} 
                             className="btn btn-primary btn-convert-job px-3 shadow-sm text-nowrap d-inline-flex align-items-center justify-content-center" 
                         >
                             <i className="bi bi-briefcase me-2"></i> Convert to Job

@@ -64,9 +64,10 @@ const CreateSupplierModal = ({ show, onClose, onSupplierCreated, selectedData })
                         <div className="modal-body px-4">
                             <div className="mb-3">
                                 <label className="form-label small fw-bold text-muted">COMPANY NAME</label>
-                                <input 
-                                    type="text" 
-                                    className="form-control bg-light border-0 py-2" 
+                                <input
+                                    type="text"
+                                    className="form-control bg-light border-0 py-2"
+                                    placeholder="e.g. ABC Glass Suppliers"
                                     required
                                     value={formData.name}
                                     onChange={(e) => setFormData({...formData, name: e.target.value})}
@@ -75,9 +76,10 @@ const CreateSupplierModal = ({ show, onClose, onSupplierCreated, selectedData })
 
                             <div className="mb-3">
                                 <label className="form-label small fw-bold text-muted">EMAIL ADDRESS</label>
-                                <input 
-                                    type="email" 
-                                    className="form-control bg-light border-0 py-2" 
+                                <input
+                                    type="email"
+                                    className="form-control bg-light border-0 py-2"
+                                    placeholder="supplier@example.com"
                                     required
                                     value={formData.email}
                                     onChange={(e) => setFormData({...formData, email: e.target.value})}
@@ -86,9 +88,10 @@ const CreateSupplierModal = ({ show, onClose, onSupplierCreated, selectedData })
 
                             <div className="mb-3">
                                 <label className="form-label small fw-bold text-muted">PHONE NUMBER</label>
-                                <input 
-                                    type="text" 
-                                    className="form-control bg-light border-0 py-2" 
+                                <input
+                                    type="text"
+                                    className="form-control bg-light border-0 py-2"
+                                    placeholder="e.g. +1 (555) 000-0000"
                                     required
                                     value={formData.phone}
                                     onChange={(e) => setFormData({...formData, phone: e.target.value})}
@@ -97,9 +100,10 @@ const CreateSupplierModal = ({ show, onClose, onSupplierCreated, selectedData })
 
                             <div className="mb-3">
                                 <label className="form-label small fw-bold text-muted">OFFICE ADDRESS</label>
-                                <textarea 
-                                    className="form-control bg-light border-0 py-2" 
+                                <textarea
+                                    className="form-control bg-light border-0 py-2"
                                     rows="3"
+                                    placeholder="Enter office address"
                                     required
                                     value={formData.address}
                                     onChange={(e) => setFormData({...formData, address: e.target.value})}
