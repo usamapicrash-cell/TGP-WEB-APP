@@ -213,7 +213,7 @@ const AdminLeads = () => {
     }
 
     return (
-        <div className="ld-page container-fluid px-3 py-2 px-md-4 py-md-3">
+        <div className="ld-page container-fluid px-3 py-2 px-md-0 py-md-3">
             {/* ---------------- Page header ---------------- */}
             <div className="ld-head d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
                 <div>
@@ -448,12 +448,9 @@ const AdminLeads = () => {
             <style>{`
                 /* ===== Page: screen me fit, list ke andar scroll ===== */
                 .ld-page {
-                    --ld-offset: 110px; /* top navbar + parent padding — gap/scroll aaye to adjust karo */
-                    height: calc(100vh - var(--ld-offset));
-                    height: calc(100dvh - var(--ld-offset));
-                    min-height: 480px;
+                   
                     display: flex; flex-direction: column;
-                    background-color: #f8f9fa;
+                    // background-color: #f8f9fa;
                 }
                 .ld-head, .ld-stats, .ld-toolbar { flex-shrink: 0; }
 
