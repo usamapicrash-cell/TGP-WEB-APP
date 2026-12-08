@@ -748,7 +748,7 @@ const AdminLayout = () => {
                     font-size: 0.62rem;
                     font-weight: 700;
                     letter-spacing: 0.1em;
-                    color: #a3adbd;
+                    color: #94a3b8;
                     padding: 8px 12px 4px;
                     text-transform: uppercase;
                 }
@@ -760,7 +760,7 @@ const AdminLayout = () => {
                     gap: 11px;
                     height: 40px;
                     padding: 0 12px;
-                    margin-bottom: 2px;
+                    margin-bottom: 5px;
                     border-radius: 12px;
                     text-decoration: none;
                     font-size: 0.82rem;
@@ -942,7 +942,7 @@ const AdminLayout = () => {
 
                 /* Chhoti height: section titles chhupa do taaki scroll na aaye */
                 @media (min-width: 992px) and (max-height: 760px) {
-                    .tgp-nav-section-title { display: none; }
+                    .tgp-nav-section-title { display: ; }
                     .tgp-nav-section { padding-top: 4px; margin-bottom: 0; border-top: 1px solid var(--tgp-border); }
                     .tgp-nav-section:first-child { border-top: 0; padding-top: 0; }
                     .tgp-nav-link { height: 38px; }
