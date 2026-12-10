@@ -157,7 +157,7 @@ const LogRowSkeleton = () => (
         <div className="skeleton-box flex-shrink-0" style={{ width: '40px', height: '40px', borderRadius: '50%' }} />
         <div className="flex-grow-1">
             <div className="skeleton-box mb-2" style={{ width: '45%', height: '12px' }} />
-            <div className="skeleton-box" style={{ width: '30%', height: '10px' }} />
+            {/*<div className="skeleton-box" style={{ width: '30%', height: '10px' }} />*/}
         </div>
         <div className="text-end">
             <div className="skeleton-box mb-2" style={{ width: '52px', height: '10px', marginLeft: 'auto' }} />
