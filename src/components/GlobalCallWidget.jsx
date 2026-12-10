@@ -54,6 +54,19 @@ const GlobalCallWidget = () => {
     } = useCall();
 
     const [elapsedSeconds, setElapsedSeconds] = useState(0);
+    const [vmConfirm, setVmConfirm] = useState(false); // live voicemail ke liye do-step confirm (galti se click na ho)
+    const vmConfirmTimer = useRef(null);
+    const onLiveVoicemailClick = () => {
+        if (!vmConfirm) {
+            setVmConfirm(true);
+            clearTimeout(vmConfirmTimer.current);
+            vmConfirmTimer.current = setTimeout(() => setVmConfirm(false), 4000);
+            return;
+        }
+        clearTimeout(vmConfirmTimer.current);
+        setVmConfirm(false);
+        dropVoicemail();
+    };
     const timerRef = useRef(null);
 
     useEffect(() => {
@@ -316,13 +329,13 @@ const GlobalCallWidget = () => {
                             <div className="cw-action">
                                 <button
                                     className="cw-btn cw-btn-sm cw-btn-info"
-                                    onClick={() => dropVoicemail()}
+                                    onClick={onLiveVoicemailClick}
                                     disabled={vmBusy || vmSent}
                                     title="Play voicemail message. Tap right after you hear the beep of the client's voicemail."
                                 >
                                     {vmBusy ? <span className="spinner-border spinner-border-sm" /> : <i className="bi bi-voicemail"></i>}
                                 </button>
-                                <span>Voicemail</span>
+                                <span style={vmConfirm ? { color: '#fcd34d', fontWeight: 700 } : undefined}>{vmConfirm ? 'Tap again to confirm' : 'Voicemail'}</span>
                             </div>
                         )}
 

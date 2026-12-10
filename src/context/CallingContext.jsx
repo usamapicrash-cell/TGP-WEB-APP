@@ -641,6 +641,7 @@ export const CallProvider = ({ children }) => {
      *  - status 'ended'             : client ne cut kar diya tha -> naya call bana kar message play (best effort)
      */
     const dropVoicemail = async (customMessage = null) => {
+        console.trace('[dropVoicemail] called'); // agar button dabaye bagair chale to console me caller dikhega
         const status = callStatusRef.current;
         if (callDirectionRef.current !== 'outbound') return;
         if (status !== 'active' && status !== 'ended') return;

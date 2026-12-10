@@ -675,8 +675,8 @@ const Dialer = () => {
             {/* ---------------- Page header ---------------- */}
             <div className="dl-top d-flex align-items-center justify-content-between flex-wrap gap-2">
                 <div>
-                    <h5 className="fw-bold mb-0" style={{ color: DARK_TEXT }}>Dialer</h5>
-                    <p className="text-muted mb-0" style={{ fontSize: '0.76rem' }}>Enter a number to dial — your call log updates automatically</p>
+                    {/*<h5 className="fw-bold mb-0" style={{ color: DARK_TEXT }}>Dialer</h5>*/}
+                    {/*<p className="text-muted mb-0" style={{ fontSize: '0.76rem' }}>Enter a number to dial — your call log updates automatically</p>*/}
                 </div>
                 <span className={`dl-status-chip ${isBusy ? 'busy' : ''}`}>
                     <span className="dl-status-dot" />
@@ -808,7 +808,7 @@ const Dialer = () => {
 
             <style>{`
                 /* offset = AdminLayout ke top header ki height. Agar neeche thoda scroll bache to is value ko adjust karein. */
-                .dl-page { --dl-offset: 60px; background-color: #f8f9fa; padding: 14px 18px; min-height: 100%; }
+                .dl-page { --dl-offset: 60px; background-color: #f8f9fa; padding: 10px 0px; min-height: 100%; }
                 .dl-top { margin-bottom: 12px; }
 
                 /* ===== Desktop: ek screen me fit, page scroll nahi ===== */
