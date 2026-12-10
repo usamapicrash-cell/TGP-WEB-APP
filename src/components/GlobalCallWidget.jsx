@@ -7,13 +7,16 @@
  * Screens
  *   - MinimizedPill     small pill when the card is minimised
  *   - IncomingDialog    full-screen style dialog for an inbound call
- *   - CallCard          outbound / active / ended card (voicemail controls here)
+ *   - CallCard          outbound / active / ended card
+ *   - VoicemailPanel    one-tap voicemail: speak yourself, tap a template, or write your own
+ *
+ * Voicemail templates come from the server (CallingContext.voicemailTemplates) and are
+ * edited on the Dialer page. FALLBACK_TEMPLATES is only a safety net.
  *
  * Helpers
  *   - useElapsedSeconds   call timer
  *   - useRingbackTone     US ringback tone while the client's phone rings
- *   - useVoicemailText    custom voicemail text (saved in this browser)
- *   - useConfirmTap       "tap twice to confirm" for the live voicemail button
+ *   - useSavedText        custom voicemail text (saved in this browser)
  *
  * Responsive behaviour
  *   - Desktop: floating card, bottom right.
@@ -28,12 +31,35 @@ import { useCall } from '../context/CallingContext';
 /* Constants                                                           */
 /* ------------------------------------------------------------------ */
 
-const DEFAULT_VM_TEXT =
-    'Hello, this is a message from The Glass People. We tried reaching you regarding your inquiry. ' +
-    'Please call us back at your earliest convenience. Thank you.';
-const VM_TEXT_STORAGE_KEY = 'tgp_vm_text';
+const VM_TEXT_STORAGE_KEY = 'tgp_vm_custom_text';
 const VM_TEXT_MAX_LENGTH = 500;
-const CONFIRM_TAP_WINDOW_MS = 4000;
+
+/**
+ * Used only when the shared templates could not be loaded (or none exist yet).
+ * The real list is managed from the Dialer page ("Voicemail templates").
+ */
+const FALLBACK_TEMPLATES = [
+    {
+        id: 'callback',
+        title: 'Please call us back',
+        body: 'Hello, this is a message from The Glass People. We tried reaching you regarding your inquiry. Please call us back at your earliest convenience. Thank you.',
+    },
+    {
+        id: 'quote',
+        title: 'Quote follow-up',
+        body: 'Hello, this is The Glass People following up on your quote. If you have any questions or are ready to move forward, please call us back. Thank you.',
+    },
+    {
+        id: 'visit',
+        title: 'Site visit',
+        body: 'Hello, this is The Glass People calling about your site visit. Please call us back to confirm your appointment. Thank you.',
+    },
+    {
+        id: 'order',
+        title: 'Order update',
+        body: 'Hello, this is The Glass People with an update on your order. Please call us back when you get a chance. Thank you.',
+    },
+];
 
 /* ------------------------------------------------------------------ */
 /* Pure helpers                                                        */
@@ -149,83 +175,77 @@ const useRingbackTone = (enabled) => {
     }, [enabled]);
 };
 
-/** Voicemail text typed by the user. Kept in this browser (localStorage) so it survives page reloads. */
-const useVoicemailText = () => {
+/** A text value kept in this browser (localStorage), used for the user's own voicemail message. */
+const useSavedText = (key) => {
     const [text, setText] = useState(() => {
-        try { return localStorage.getItem(VM_TEXT_STORAGE_KEY) || DEFAULT_VM_TEXT; } catch (e) { return DEFAULT_VM_TEXT; }
+        try { return localStorage.getItem(key) || ''; } catch (e) { return ''; }
     });
-
     const update = (value) => {
         setText(value);
-        try { localStorage.setItem(VM_TEXT_STORAGE_KEY, value); } catch (e) { /* ignore */ }
+        try { localStorage.setItem(key, value); } catch (e) { /* ignore */ }
     };
-
-    return {
-        text,
-        update,
-        reset: () => update(DEFAULT_VM_TEXT),
-        // null makes the backend fall back to its default message
-        toSend: () => (text && text.trim() ? text.trim() : null),
-    };
-};
-
-/**
- * First tap arms the button, second tap (within the window) confirms.
- * Protects the live voicemail button from accidental clicks.
- */
-const useConfirmTap = (onConfirm, windowMs = CONFIRM_TAP_WINDOW_MS) => {
-    const [armed, setArmed] = useState(false);
-    const timer = useRef(null);
-
-    useEffect(() => () => clearTimeout(timer.current), []);
-
-    const tap = () => {
-        if (!armed) {
-            setArmed(true);
-            clearTimeout(timer.current);
-            timer.current = setTimeout(() => setArmed(false), windowMs);
-            return;
-        }
-        clearTimeout(timer.current);
-        setArmed(false);
-        onConfirm();
-    };
-
-    return [armed, tap];
+    return [text, update];
 };
 
 /* ------------------------------------------------------------------ */
 /* Small presentational pieces                                         */
 /* ------------------------------------------------------------------ */
 
-/** Collapsible textarea where the user writes the voicemail message. */
-const VoicemailEditor = ({ voicemail }) => {
-    const [open, setOpen] = useState(false);
+/**
+ * One-tap voicemail menu. Tapping a row does the action straight away:
+ *   Speak myself  - staff talks after the carrier beep (live calls only)
+ *   Template rows - play that message after the beep
+ *   Write my own  - opens a text box, then "Play after the beep"
+ */
+const VoicemailPanel = ({ canSpeak, templates, onSpeak, onSend }) => {
+    const [customText, setCustomText] = useSavedText(VM_TEXT_STORAGE_KEY);
+    const [writing, setWriting] = useState(false);
+    const message = customText.trim();
 
     return (
-        <div className="cw-vm-editor">
-            <button type="button" className="cw-link" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
-                <i className="bi bi-pencil-square me-1"></i>
-                {open ? 'Hide voicemail message' : 'Edit voicemail message'}
+        <div className="cw-vm-panel">
+            <div className="cw-vm-title">Leave a voicemail</div>
+
+            {canSpeak && (
+                <button type="button" className="cw-vm-row" onClick={onSpeak}>
+                    <i className="bi bi-mic-fill"></i>
+                    <span>I will speak myself</span>
+                </button>
+            )}
+
+            {templates.map((t) => (
+                <button key={t.id} type="button" className="cw-vm-row" title={t.body} onClick={() => onSend(t.body)}>
+                    <i className="bi bi-chat-left-text"></i>
+                    <span>{t.title}</span>
+                    <i className="bi bi-send cw-vm-go"></i>
+                </button>
+            ))}
+
+            <button type="button" className={`cw-vm-row ${writing ? 'is-open' : ''}`} onClick={() => setWriting((w) => !w)} aria-expanded={writing}>
+                <i className="bi bi-pencil-fill"></i>
+                <span>Write my own</span>
+                <i className={`bi ${writing ? 'bi-chevron-up' : 'bi-chevron-down'} cw-vm-go`}></i>
             </button>
 
-            {open && (
-                <div className="mt-2">
+            {writing && (
+                <div className="cw-vm-write">
                     <textarea
                         className="cw-textarea"
-                        value={voicemail.text}
-                        onChange={(e) => voicemail.update(e.target.value)}
+                        value={customText}
+                        onChange={(e) => setCustomText(e.target.value)}
                         maxLength={VM_TEXT_MAX_LENGTH}
-                        rows={4}
-                        placeholder="Type the message the client will hear in their voicemail"
-                        aria-label="Voicemail message"
+                        rows={3}
+                        placeholder="Type the message the client will hear"
+                        aria-label="Your voicemail message"
                     />
-                    <div className="cw-editor-footer">
-                        <span>{voicemail.text.length}/{VM_TEXT_MAX_LENGTH}</span>
-                        <button type="button" className="cw-link" onClick={voicemail.reset}>
-                            Reset to default
-                        </button>
-                    </div>
+                    <button
+                        type="button"
+                        className="btn btn-info btn-sm fw-semibold w-100 cw-send"
+                        disabled={!message}
+                        onClick={() => onSend(message)}
+                    >
+                        <i className="bi bi-send-fill me-2"></i>Play after the beep
+                    </button>
                 </div>
             )}
         </div>
@@ -296,10 +316,10 @@ const IncomingDialog = ({ caller, onAccept, onDecline }) => (
  * calling / ringing / active / ended (+ voicemail controls).
  */
 const CallCard = ({ callState, caller, accent, elapsedSeconds, actions }) => {
-    const { endCall, toggleMute, dropVoicemail, cancelVoicemailDrop, dismissEnded, redial, minimize } = actions;
+    const { endCall, toggleMute, dropVoicemail, cancelVoicemailDrop, dismissEnded, redial, minimize, templates } = actions;
 
-    const voicemail = useVoicemailText();
-    const [vmArmed, onVoicemailTap] = useConfirmTap(() => dropVoicemail(voicemail.toSend()));
+    const [vmOpen, setVmOpen] = useState(false);     // voicemail menu toggle during a live call
+    const [speaking, setSpeaking] = useState(false); // staff chose "I will speak myself"
 
     const isActive = callState.status === 'active';
     const isCalling = callState.status === 'calling';
@@ -312,8 +332,9 @@ const CallCard = ({ callState, caller, accent, elapsedSeconds, actions }) => {
     const vmError = callState.vmStatus === 'error';
 
     const canUseVoicemail = isOutbound && (isEnded || (isActive && callState.answered));
-    const showEditor = canUseVoicemail && !vmSent;
     const showLiveVoicemailButton = isActive && isOutbound && callState.answered;
+    // Ended calls always show the panel; live calls show it when the Voicemail button is toggled on.
+    const showVoicemailPanel = canUseVoicemail && !vmBusy && !vmSent && !speaking && (isEnded || vmOpen);
 
     const chipText = isActive
         ? `Connected · ${formatDuration(elapsedSeconds)}`
@@ -358,7 +379,13 @@ const CallCard = ({ callState, caller, accent, elapsedSeconds, actions }) => {
 
             {/* Status line */}
             <div className="text-center mb-3 cw-subtitle" aria-live="polite">
-                {isActive && !vmBusy && !vmSent && <p className="small fw-semibold mb-0" style={{ color: '#34d399' }}>Call in progress</p>}
+                {isActive && !vmBusy && !vmSent && !speaking && <p className="small fw-semibold mb-0" style={{ color: '#34d399' }}>Call in progress</p>}
+                {isActive && speaking && !vmBusy && !vmSent && (
+                    <p className="small mb-0" style={{ color: '#fcd34d' }}>
+                        <i className="bi bi-mic-fill me-1"></i>Speak after the beep, then press End
+                        <button className="cw-link ms-2" style={{ color: '#fff' }} onClick={() => setSpeaking(false)}>Undo</button>
+                    </p>
+                )}
                 {isRinging && <p className="small fw-semibold mb-0" style={{ color: '#22d3ee' }}>Ringing client device…</p>}
                 {isCalling && <p className="small mb-0" style={{ color: '#94a3b8' }}>Connecting to server…</p>}
 
@@ -389,20 +416,18 @@ const CallCard = ({ callState, caller, accent, elapsedSeconds, actions }) => {
                 {vmError && <p className="small mb-0" style={{ color: '#fca5a5' }}>Voicemail could not be started, please try again</p>}
             </div>
 
-            {showEditor && <VoicemailEditor voicemail={voicemail} />}
+            {showVoicemailPanel && (
+                <VoicemailPanel
+                    canSpeak={isActive}
+                    templates={templates}
+                    onSpeak={() => { setVmOpen(false); setSpeaking(true); }}
+                    onSend={(message) => { setVmOpen(false); dropVoicemail(message); }}
+                />
+            )}
 
             {/* Controls */}
             {isEnded ? (
                 <div className="d-flex flex-column gap-2">
-                    <button
-                        className="btn btn-info fw-semibold d-flex align-items-center justify-content-center gap-2"
-                        style={{ borderRadius: 12 }}
-                        onClick={() => dropVoicemail(voicemail.toSend())}
-                        disabled={vmBusy || vmSent}
-                    >
-                        {vmBusy ? <span className="spinner-border spinner-border-sm" /> : <i className="bi bi-voicemail"></i>}
-                        Leave Voicemail
-                    </button>
                     <button
                         className="btn btn-outline-light fw-semibold d-flex align-items-center justify-content-center gap-2"
                         style={{ borderRadius: 12 }}
@@ -435,15 +460,16 @@ const CallCard = ({ callState, caller, accent, elapsedSeconds, actions }) => {
                     {showLiveVoicemailButton && (
                         <div className="cw-action">
                             <button
-                                className={`cw-btn cw-btn-sm cw-btn-info ${vmArmed ? 'cw-btn-armed' : ''}`}
-                                onClick={onVoicemailTap}
+                                className={`cw-btn cw-btn-sm cw-btn-info ${vmOpen ? 'cw-btn-armed' : ''}`}
+                                onClick={() => { setSpeaking(false); setVmOpen((v) => !v); }}
                                 disabled={vmBusy || vmSent}
-                                aria-label="Play voicemail message"
-                                title="Play voicemail message. Tap right after you hear the beep of the client's voicemail."
+                                aria-expanded={vmOpen}
+                                aria-label="Leave a voicemail"
+                                title="Leave a voicemail"
                             >
                                 {vmBusy ? <span className="spinner-border spinner-border-sm" /> : <i className="bi bi-voicemail"></i>}
                             </button>
-                            <span className={vmArmed ? 'cw-armed-label' : ''}>{vmArmed ? 'Tap again to confirm' : 'Voicemail'}</span>
+                            <span className={vmOpen ? 'cw-armed-label' : ''}>Voicemail</span>
                         </div>
                     )}
 
@@ -476,6 +502,7 @@ const GlobalCallWidget = () => {
         cancelVoicemailDrop,
         dismissEnded,
         redial,
+        voicemailTemplates,
     } = useCall();
 
     const status = callState?.status || 'idle';
@@ -544,6 +571,7 @@ const GlobalCallWidget = () => {
                     dismissEnded,
                     redial,
                     minimize: () => setShowCallWidget(false),
+                    templates: voicemailTemplates?.length ? voicemailTemplates : FALLBACK_TEMPLATES,
                 }}
             />
             <WidgetStyles />
@@ -666,8 +694,25 @@ const WidgetStyles = () => (
         .cw-subtitle { min-height: 22px; }
         .cw-controls { display: flex; justify-content: center; align-items: flex-start; flex-wrap: wrap; gap: 16px 20px; }
 
-        /* ===== Voicemail editor ===== */
-        .cw-vm-editor { margin-bottom: .75rem; }
+        /* ===== Voicemail menu ===== */
+        .cw-vm-panel {
+            margin-bottom: .9rem; padding: 8px; border-radius: 16px;
+            background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.1);
+        }
+        .cw-vm-title { font-size: .72rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #94a3b8; padding: 2px 6px 6px; }
+        .cw-vm-row {
+            width: 100%; display: flex; align-items: center; gap: 10px; text-align: left;
+            border: 0; border-radius: 10px; padding: 8px 10px; cursor: pointer;
+            background: transparent; color: #e2e8f0; font-size: .85rem; font-weight: 600;
+            transition: background .15s ease;
+        }
+        .cw-vm-row:hover, .cw-vm-row.is-open { background: rgba(255,255,255,.09); }
+        .cw-vm-row > i:first-child { color: #38bdf8; width: 18px; text-align: center; }
+        .cw-vm-row > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .cw-vm-go { color: #64748b; font-size: .8rem; }
+        .cw-vm-row:hover .cw-vm-go { color: #38bdf8; }
+        .cw-vm-write { padding: 6px 4px 2px; display: flex; flex-direction: column; gap: 8px; }
+        .cw-send { border-radius: 10px; }
         .cw-link {
             background: transparent; border: 0; padding: 0; cursor: pointer;
             color: #93c5fd; font-size: .8rem; text-decoration: none;
@@ -679,10 +724,6 @@ const WidgetStyles = () => (
             resize: none; outline: none;
         }
         .cw-textarea:focus { border-color: #38bdf8; box-shadow: 0 0 0 3px rgba(56,189,248,.25); }
-        .cw-editor-footer {
-            display: flex; justify-content: space-between; align-items: center;
-            margin-top: 4px; font-size: .75rem; color: rgba(255,255,255,.6);
-        }
 
         /* ===== Animations ===== */
         @keyframes cw-ripple { 0% { transform: scale(.75); opacity: .9; } 100% { transform: scale(1.55); opacity: 0; } }
