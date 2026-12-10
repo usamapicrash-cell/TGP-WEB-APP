@@ -1,16 +1,52 @@
+/**
+ * GlobalCallWidget.jsx
+ * ---------------------------------------------------------------------------
+ * The floating call UI, mounted once for the whole portal. It only renders
+ * what CallingContext tells it; all call logic lives in the context.
+ *
+ * Screens
+ *   - MinimizedPill     small pill when the card is minimised
+ *   - IncomingDialog    full-screen style dialog for an inbound call
+ *   - CallCard          outbound / active / ended card (voicemail controls here)
+ *
+ * Helpers
+ *   - useElapsedSeconds   call timer
+ *   - useRingbackTone     US ringback tone while the client's phone rings
+ *   - useVoicemailText    custom voicemail text (saved in this browser)
+ *   - useConfirmTap       "tap twice to confirm" for the live voicemail button
+ *
+ * Responsive behaviour
+ *   - Desktop: floating card, bottom right.
+ *   - Phones (< 576px): card becomes a bottom sheet, respects the safe area.
+ *   - Short screens: avatar and spacing shrink, the card scrolls if needed.
+ * ---------------------------------------------------------------------------
+ */
 import React, { useState, useEffect, useRef } from 'react';
 import { useCall } from '../context/CallingContext';
 
-/* ---------- helpers ---------- */
+/* ------------------------------------------------------------------ */
+/* Constants                                                           */
+/* ------------------------------------------------------------------ */
+
+const DEFAULT_VM_TEXT =
+    'Hello, this is a message from The Glass People. We tried reaching you regarding your inquiry. ' +
+    'Please call us back at your earliest convenience. Thank you.';
+const VM_TEXT_STORAGE_KEY = 'tgp_vm_text';
+const VM_TEXT_MAX_LENGTH = 500;
+const CONFIRM_TAP_WINDOW_MS = 4000;
+
+/* ------------------------------------------------------------------ */
+/* Pure helpers                                                        */
+/* ------------------------------------------------------------------ */
+
 const renderText = (val, fallback = '') => {
     if (!val) return fallback;
     if (typeof val === 'string' || typeof val === 'number') return String(val);
-    if (typeof val === 'object') {
-        return val.display_name || val.name || val.number || fallback;
-    }
+    if (typeof val === 'object') return val.display_name || val.name || val.number || fallback;
     return fallback;
 };
 
+/** 15419085782 -> +1 (541) 908-5782 */
 const formatPhone = (raw) => {
     const digits = String(raw || '').replace(/\D/g, '');
     if (digits.length === 11 && digits.startsWith('1')) {
@@ -22,6 +58,7 @@ const formatPhone = (raw) => {
     return raw || '';
 };
 
+/** "Taha Hussain" -> "TH". Returns null for bare phone numbers. */
 const getInitials = (name) => {
     if (!name || /^[\d+\s()-]+$/.test(name)) return null;
     return name
@@ -38,6 +75,394 @@ const formatDuration = (totalSeconds) => {
     return `${mins}:${secs}`;
 };
 
+/** Everything the screens need to show the other party. */
+const getCaller = (callState) => {
+    const rawName = renderText(callState.clientName, '');
+    const rawPhone = renderText(callState.phoneNumber, '');
+    const hasRealName = !!rawName && rawName !== rawPhone && !/^[\d+\s()-]+$/.test(rawName);
+    return {
+        displayName: hasRealName ? rawName : (formatPhone(rawPhone) || 'Unknown caller'),
+        displayPhone: hasRealName ? formatPhone(rawPhone) : '',
+        initials: getInitials(hasRealName ? rawName : ''),
+    };
+};
+
+/* ------------------------------------------------------------------ */
+/* Hooks                                                               */
+/* ------------------------------------------------------------------ */
+
+/** Counts seconds while `running` is true and resets to 0 when it stops. */
+const useElapsedSeconds = (running) => {
+    const [seconds, setSeconds] = useState(0);
+    useEffect(() => {
+        if (!running) {
+            setSeconds(0);
+            return undefined;
+        }
+        const id = setInterval(() => setSeconds((s) => s + 1), 1000);
+        return () => clearInterval(id);
+    }, [running]);
+    return seconds;
+};
+
+/**
+ * US-style ringback tone (440 Hz + 480 Hz, 2s on / 4s off) played while the
+ * client's phone is ringing. Built with WebAudio, so no audio file is needed.
+ */
+const useRingbackTone = (enabled) => {
+    useEffect(() => {
+        if (!enabled) return undefined;
+
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return undefined;
+
+        let ctx;
+        let interval;
+        try {
+            ctx = new AudioCtx();
+            const gain = ctx.createGain();
+            gain.gain.value = 0;
+            gain.connect(ctx.destination);
+
+            [440, 480].forEach((freq) => {
+                const osc = ctx.createOscillator();
+                osc.frequency.value = freq;
+                osc.connect(gain);
+                osc.start();
+            });
+
+            let tick = 0;
+            const update = () => {
+                gain.gain.value = tick % 6 < 2 ? 0.08 : 0; // 6s cycle, tone during the first 2s
+                tick += 1;
+            };
+            update();
+            interval = setInterval(update, 1000);
+        } catch (e) {
+            console.warn('Ringback tone unavailable:', e);
+        }
+
+        return () => {
+            clearInterval(interval);
+            try { ctx && ctx.close(); } catch (e) { /* ignore */ }
+        };
+    }, [enabled]);
+};
+
+/** Voicemail text typed by the user. Kept in this browser (localStorage) so it survives page reloads. */
+const useVoicemailText = () => {
+    const [text, setText] = useState(() => {
+        try { return localStorage.getItem(VM_TEXT_STORAGE_KEY) || DEFAULT_VM_TEXT; } catch (e) { return DEFAULT_VM_TEXT; }
+    });
+
+    const update = (value) => {
+        setText(value);
+        try { localStorage.setItem(VM_TEXT_STORAGE_KEY, value); } catch (e) { /* ignore */ }
+    };
+
+    return {
+        text,
+        update,
+        reset: () => update(DEFAULT_VM_TEXT),
+        // null makes the backend fall back to its default message
+        toSend: () => (text && text.trim() ? text.trim() : null),
+    };
+};
+
+/**
+ * First tap arms the button, second tap (within the window) confirms.
+ * Protects the live voicemail button from accidental clicks.
+ */
+const useConfirmTap = (onConfirm, windowMs = CONFIRM_TAP_WINDOW_MS) => {
+    const [armed, setArmed] = useState(false);
+    const timer = useRef(null);
+
+    useEffect(() => () => clearTimeout(timer.current), []);
+
+    const tap = () => {
+        if (!armed) {
+            setArmed(true);
+            clearTimeout(timer.current);
+            timer.current = setTimeout(() => setArmed(false), windowMs);
+            return;
+        }
+        clearTimeout(timer.current);
+        setArmed(false);
+        onConfirm();
+    };
+
+    return [armed, tap];
+};
+
+/* ------------------------------------------------------------------ */
+/* Small presentational pieces                                         */
+/* ------------------------------------------------------------------ */
+
+/** Collapsible textarea where the user writes the voicemail message. */
+const VoicemailEditor = ({ voicemail }) => {
+    const [open, setOpen] = useState(false);
+
+    return (
+        <div className="cw-vm-editor">
+            <button type="button" className="cw-link" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+                <i className="bi bi-pencil-square me-1"></i>
+                {open ? 'Hide voicemail message' : 'Edit voicemail message'}
+            </button>
+
+            {open && (
+                <div className="mt-2">
+                    <textarea
+                        className="cw-textarea"
+                        value={voicemail.text}
+                        onChange={(e) => voicemail.update(e.target.value)}
+                        maxLength={VM_TEXT_MAX_LENGTH}
+                        rows={4}
+                        placeholder="Type the message the client will hear in their voicemail"
+                        aria-label="Voicemail message"
+                    />
+                    <div className="cw-editor-footer">
+                        <span>{voicemail.text.length}/{VM_TEXT_MAX_LENGTH}</span>
+                        <button type="button" className="cw-link" onClick={voicemail.reset}>
+                            Reset to default
+                        </button>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+};
+
+/** Small pill shown while the card is minimised. */
+const MinimizedPill = ({ accent, isActive, displayName, statusText, onOpen }) => (
+    <div
+        onClick={onOpen}
+        className="cw-pill d-flex align-items-center gap-3 text-white"
+        style={{ backgroundColor: accent }}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onOpen(); }}
+    >
+        <i className={`bi ${isActive ? 'bi-telephone-fill' : 'bi-telephone-outbound-fill'} fs-5`}></i>
+        <div className="d-flex flex-column align-items-start" style={{ minWidth: 0 }}>
+            <span className="cw-pill-name">{displayName}</span>
+            <small style={{ fontSize: '0.75rem', opacity: 0.9 }}>{statusText}</small>
+        </div>
+    </div>
+);
+
+/** Inbound call dialog with Accept / Decline. */
+const IncomingDialog = ({ caller, onAccept, onDecline }) => (
+    <>
+        <div className="cw-incoming-backdrop" />
+        <div className="cw-incoming" role="alertdialog" aria-label="Incoming call">
+            <div className="cw-incoming-label">
+                <span className="cw-live-dot" /> Incoming call
+            </div>
+
+            <div className="cw-avatar-wrap">
+                <span className="cw-pulse cw-pulse-1" />
+                <span className="cw-pulse cw-pulse-2" />
+                <span className="cw-pulse cw-pulse-3" />
+                <div className="cw-avatar">
+                    {caller.initials ? <span>{caller.initials}</span> : <i className="bi bi-person-fill"></i>}
+                </div>
+            </div>
+
+            <h4 className="cw-name text-truncate">{caller.displayName}</h4>
+            {caller.displayPhone && <div className="cw-phone">{caller.displayPhone}</div>}
+
+            <div className="cw-incoming-actions">
+                <div className="cw-action">
+                    <button className="cw-btn cw-btn-decline" onClick={onDecline} aria-label="Decline">
+                        <i className="bi bi-telephone-x-fill"></i>
+                    </button>
+                    <span>Decline</span>
+                </div>
+                <div className="cw-action">
+                    <button className="cw-btn cw-btn-accept" onClick={onAccept} aria-label="Accept">
+                        <i className="bi bi-telephone-fill"></i>
+                    </button>
+                    <span>Accept</span>
+                </div>
+            </div>
+
+            <div className="cw-hint">If you decline, the caller is sent to voicemail</div>
+        </div>
+    </>
+);
+
+/**
+ * Card for everything that is not an incoming call:
+ * calling / ringing / active / ended (+ voicemail controls).
+ */
+const CallCard = ({ callState, caller, accent, elapsedSeconds, actions }) => {
+    const { endCall, toggleMute, dropVoicemail, cancelVoicemailDrop, dismissEnded, redial, minimize } = actions;
+
+    const voicemail = useVoicemailText();
+    const [vmArmed, onVoicemailTap] = useConfirmTap(() => dropVoicemail(voicemail.toSend()));
+
+    const isActive = callState.status === 'active';
+    const isCalling = callState.status === 'calling';
+    const isRinging = callState.status === 'ringing';
+    const isEnded = callState.status === 'ended';
+    const isOutbound = callState.direction === 'outbound';
+
+    const vmBusy = callState.vmStatus === 'sending';
+    const vmSent = callState.vmStatus === 'sent';
+    const vmError = callState.vmStatus === 'error';
+
+    const canUseVoicemail = isOutbound && (isEnded || (isActive && callState.answered));
+    const showEditor = canUseVoicemail && !vmSent;
+    const showLiveVoicemailButton = isActive && isOutbound && callState.answered;
+
+    const chipText = isActive
+        ? `Connected · ${formatDuration(elapsedSeconds)}`
+        : isEnded
+            ? (callState.endReason || 'Call ended')
+            : isRinging ? 'Ringing…' : isCalling ? 'Calling…' : 'Connecting…';
+
+    const avatarBg = isEnded ? '#475569' : isActive ? '#059669' : '#334155';
+
+    return (
+        <div className="cw-card" role="dialog" aria-label="Call">
+            {/* Header: status chip + minimise / close */}
+            <div className="d-flex justify-content-between align-items-center mb-2">
+                <span className="cw-chip" style={{ backgroundColor: `${accent}26`, color: accent }}>
+                    {!isActive && !isEnded && <span className="spinner-grow spinner-grow-sm" role="status" style={{ width: 8, height: 8 }} />}
+                    {isActive && <span className="cw-live-dot" style={{ background: accent }} />}
+                    {isEnded && <i className="bi bi-telephone-x-fill"></i>}
+                    {chipText}
+                </span>
+
+                {isEnded ? (
+                    <button className="cw-icon-btn" onClick={dismissEnded} title="Close" aria-label="Close">
+                        <i className="bi bi-x-lg"></i>
+                    </button>
+                ) : (
+                    <button className="cw-icon-btn" onClick={minimize} title="Minimize" aria-label="Minimize">
+                        <i className="bi bi-dash-lg fs-5"></i>
+                    </button>
+                )}
+            </div>
+
+            {/* Who we are talking to */}
+            <div className="text-center cw-profile">
+                <div className="cw-avatar cw-avatar-sm mx-auto mb-3" style={{ background: avatarBg }}>
+                    {isEnded
+                        ? <i className="bi bi-telephone-x-fill"></i>
+                        : caller.initials ? <span>{caller.initials}</span> : <i className="bi bi-person-fill"></i>}
+                </div>
+                <h5 className="fw-bold mb-1 text-white text-truncate">{caller.displayName}</h5>
+                {caller.displayPhone && <p className="mb-0 small font-monospace" style={{ color: '#94a3b8' }}>{caller.displayPhone}</p>}
+            </div>
+
+            {/* Status line */}
+            <div className="text-center mb-3 cw-subtitle" aria-live="polite">
+                {isActive && !vmBusy && !vmSent && <p className="small fw-semibold mb-0" style={{ color: '#34d399' }}>Call in progress</p>}
+                {isRinging && <p className="small fw-semibold mb-0" style={{ color: '#22d3ee' }}>Ringing client device…</p>}
+                {isCalling && <p className="small mb-0" style={{ color: '#94a3b8' }}>Connecting to server…</p>}
+
+                {isEnded && !vmBusy && !vmSent && !vmError && (
+                    <p className="small mb-0" style={{ color: '#fca5a5' }}>
+                        {callState.endReason || 'Call ended'} — you can leave a voicemail
+                    </p>
+                )}
+
+                {vmBusy && (
+                    <p className="small mb-0" style={{ color: '#fcd34d' }}>
+                        {isActive ? 'Waiting for the beep, then playing your message…' : 'Starting the voicemail call…'}
+                        {isActive && (
+                            <button className="cw-link ms-2" style={{ color: '#fff' }} onClick={cancelVoicemailDrop}>
+                                Cancel (I will speak myself)
+                            </button>
+                        )}
+                    </p>
+                )}
+
+                {vmSent && (
+                    <p className="small mb-0" style={{ color: '#34d399' }}>
+                        <i className="bi bi-check-circle-fill me-1"></i>
+                        {isEnded ? "Voicemail message played to the client's voicemail" : 'Playing your message to the client voicemail…'}
+                    </p>
+                )}
+
+                {vmError && <p className="small mb-0" style={{ color: '#fca5a5' }}>Voicemail could not be started, please try again</p>}
+            </div>
+
+            {showEditor && <VoicemailEditor voicemail={voicemail} />}
+
+            {/* Controls */}
+            {isEnded ? (
+                <div className="d-flex flex-column gap-2">
+                    <button
+                        className="btn btn-info fw-semibold d-flex align-items-center justify-content-center gap-2"
+                        style={{ borderRadius: 12 }}
+                        onClick={() => dropVoicemail(voicemail.toSend())}
+                        disabled={vmBusy || vmSent}
+                    >
+                        {vmBusy ? <span className="spinner-border spinner-border-sm" /> : <i className="bi bi-voicemail"></i>}
+                        Leave Voicemail
+                    </button>
+                    <button
+                        className="btn btn-outline-light fw-semibold d-flex align-items-center justify-content-center gap-2"
+                        style={{ borderRadius: 12 }}
+                        onClick={redial}
+                        disabled={vmBusy}
+                    >
+                        <i className="bi bi-telephone-outbound-fill"></i> Call Again
+                    </button>
+                    <button className="btn btn-link text-white-50 small" onClick={dismissEnded} disabled={vmBusy}>
+                        Close
+                    </button>
+                </div>
+            ) : (
+                <div className="cw-controls">
+                    {isActive && (
+                        <div className="cw-action">
+                            <button
+                                className={`cw-btn cw-btn-sm ${callState.isMuted ? 'cw-btn-warn' : 'cw-btn-ghost'}`}
+                                onClick={toggleMute}
+                                aria-pressed={callState.isMuted}
+                                aria-label={callState.isMuted ? 'Unmute' : 'Mute'}
+                            >
+                                <i className={`bi bi-mic-${callState.isMuted ? 'mute-' : ''}fill`}></i>
+                            </button>
+                            <span>{callState.isMuted ? 'Unmute' : 'Mute'}</span>
+                        </div>
+                    )}
+
+                    {/* Live voicemail: outbound + really connected calls only (never on incoming calls) */}
+                    {showLiveVoicemailButton && (
+                        <div className="cw-action">
+                            <button
+                                className={`cw-btn cw-btn-sm cw-btn-info ${vmArmed ? 'cw-btn-armed' : ''}`}
+                                onClick={onVoicemailTap}
+                                disabled={vmBusy || vmSent}
+                                aria-label="Play voicemail message"
+                                title="Play voicemail message. Tap right after you hear the beep of the client's voicemail."
+                            >
+                                {vmBusy ? <span className="spinner-border spinner-border-sm" /> : <i className="bi bi-voicemail"></i>}
+                            </button>
+                            <span className={vmArmed ? 'cw-armed-label' : ''}>{vmArmed ? 'Tap again to confirm' : 'Voicemail'}</span>
+                        </div>
+                    )}
+
+                    <div className="cw-action">
+                        <button className="cw-btn cw-btn-decline" onClick={endCall} aria-label={isActive ? 'End call' : 'Cancel call'}>
+                            <i className="bi bi-telephone-x-fill"></i>
+                        </button>
+                        <span>{isActive ? 'End' : 'Cancel'}</span>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+};
+
+/* ------------------------------------------------------------------ */
+/* Main component                                                      */
+/* ------------------------------------------------------------------ */
+
 const GlobalCallWidget = () => {
     const {
         callState,
@@ -53,360 +478,98 @@ const GlobalCallWidget = () => {
         redial,
     } = useCall();
 
-    const [elapsedSeconds, setElapsedSeconds] = useState(0);
-    const [vmConfirm, setVmConfirm] = useState(false); // live voicemail ke liye do-step confirm (galti se click na ho)
-    const vmConfirmTimer = useRef(null);
-    const DEFAULT_VM_TEXT = 'Hello, this is a message from The Glass People. We tried reaching you regarding your inquiry. Please call us back at your earliest convenience. Thank you.';
-    const [showVmEditor, setShowVmEditor] = useState(false);
-    const [vmText, setVmText] = useState(() => {
-        try { return localStorage.getItem('tgp_vm_text') || DEFAULT_VM_TEXT; } catch (e) { return DEFAULT_VM_TEXT; }
-    });
-    const updateVmText = (v) => {
-        setVmText(v);
-        try { localStorage.setItem('tgp_vm_text', v); } catch (e) { /* ignore */ }
-    };
-    const vmTextToSend = () => (vmText && vmText.trim() ? vmText.trim() : null);
-    const onLiveVoicemailClick = () => {
-        if (!vmConfirm) {
-            setVmConfirm(true);
-            clearTimeout(vmConfirmTimer.current);
-            vmConfirmTimer.current = setTimeout(() => setVmConfirm(false), 4000);
-            return;
-        }
-        clearTimeout(vmConfirmTimer.current);
-        setVmConfirm(false);
-        dropVoicemail(vmTextToSend());
-    };
-    const timerRef = useRef(null);
+    const status = callState?.status || 'idle';
+    const isActive = status === 'active';
+    const isIncoming = status === 'incoming';
+    const isEnded = status === 'ended';
 
-    useEffect(() => {
-        if (callState.status === 'active') {
-            timerRef.current = setInterval(() => setElapsedSeconds((p) => p + 1), 1000);
-        } else {
-            setElapsedSeconds(0);
-            if (timerRef.current) {
-                clearInterval(timerRef.current);
-                timerRef.current = null;
-            }
-        }
-        return () => {
-            if (timerRef.current) {
-                clearInterval(timerRef.current);
-                timerRef.current = null;
-            }
-        };
-    }, [callState.status]);
+    const elapsedSeconds = useElapsedSeconds(isActive);
+    useRingbackTone(status === 'ringing' && callState?.direction === 'outbound');
 
-    // US-style ringback tone (440 + 480 Hz, 2s on / 4s off) jab tak client ka phone ring ho raha ho
-    const ringAudioRef = useRef(null);
-    useEffect(() => {
-        const shouldRing = callState?.status === 'ringing' && callState?.direction === 'outbound';
-        const stop = () => {
-            const r = ringAudioRef.current;
-            if (!r) return;
-            clearInterval(r.interval);
-            try { r.gain.gain.value = 0; r.osc1.stop(); r.osc2.stop(); r.ctx.close(); } catch (e) { /* ignore */ }
-            ringAudioRef.current = null;
-        };
-        if (!shouldRing) { stop(); return undefined; }
-        if (ringAudioRef.current) return stop;
-        try {
-            const AC = window.AudioContext || window.webkitAudioContext;
-            if (!AC) return undefined;
-            const ctx = new AC();
-            const gain = ctx.createGain();
-            gain.gain.value = 0;
-            gain.connect(ctx.destination);
-            const osc1 = ctx.createOscillator();
-            const osc2 = ctx.createOscillator();
-            osc1.frequency.value = 440;
-            osc2.frequency.value = 480;
-            osc1.connect(gain);
-            osc2.connect(gain);
-            osc1.start();
-            osc2.start();
-            let t = 0;
-            const tick = () => {
-                const phase = t % 6; // 6s cycle: 0-2s tone
-                gain.gain.value = phase < 2 ? 0.08 : 0;
-                t += 1;
-            };
-            tick();
-            const interval = setInterval(tick, 1000);
-            ringAudioRef.current = { ctx, gain, osc1, osc2, interval };
-        } catch (e) {
-            console.warn('Ringback tone unavailable:', e);
-        }
-        return stop;
-    }, [callState?.status, callState?.direction]);
+    if (!callState || status === 'idle') return null;
 
-    if (!callState || callState.status === 'idle') return null;
+    const caller = getCaller(callState);
+    const accent =
+        isActive ? '#10b981'
+        : isEnded ? '#ef4444'
+        : isIncoming ? '#f59e0b'
+        : status === 'ringing' ? '#06b6d4'
+        : '#3b82f6';
 
-    const isActive = callState.status === 'active';
-    const isCalling = callState.status === 'calling';
-    const isRinging = callState.status === 'ringing';
-    const isIncoming = callState.status === 'incoming';
-    const isEnded = callState.status === 'ended';
-    const isOutbound = callState.direction === 'outbound';
+    const pillStatus =
+        isIncoming ? 'Incoming call'
+        : status === 'ringing' ? 'Ringing…'
+        : isActive ? formatDuration(elapsedSeconds)
+        : status === 'calling' ? 'Calling…'
+        : isEnded ? (callState.endReason || 'Call ended')
+        : 'Connecting…';
 
-    const rawName = renderText(callState.clientName, '');
-    const rawPhone = renderText(callState.phoneNumber, '');
-    const hasRealName = rawName && rawName !== rawPhone && !/^[\d+\s()-]+$/.test(rawName);
-    const displayName = hasRealName ? rawName : (formatPhone(rawPhone) || 'Unknown caller');
-    const displayPhone = hasRealName ? formatPhone(rawPhone) : '';
-    const initials = getInitials(hasRealName ? rawName : '');
-
-    const statusLabel = () => {
-        if (isIncoming) return 'Incoming call';
-        if (isRinging) return 'Ringing…';
-        if (isActive) return formatDuration(elapsedSeconds);
-        if (isCalling) return 'Calling…';
-        if (isEnded) return callState.endReason || 'Call ended';
-        return 'Connecting…';
-    };
-
-    const accent = isActive ? '#10b981' : isEnded ? '#ef4444' : isIncoming ? '#f59e0b' : isRinging ? '#06b6d4' : '#3b82f6';
-
-    /* ---------- Minimized pill (incoming par kabhi minimize nahi hota) ---------- */
-    if (!showCallWidget && !isIncoming) {
-        return (
-            <>
-                <div
-                    onClick={() => setShowCallWidget(true)}
-                    className="cw-pill d-flex align-items-center gap-3 text-white"
-                    style={{ backgroundColor: accent }}
-                >
-                    <i className={`bi ${isActive ? 'bi-telephone-fill' : 'bi-telephone-outbound-fill'} fs-5`}></i>
-                    <div className="d-flex flex-column align-items-start">
-                        <span style={{ fontSize: '0.85rem', fontWeight: 700, lineHeight: 1.1 }}>{displayName}</span>
-                        <small style={{ fontSize: '0.75rem', opacity: 0.9 }}>{statusLabel()}</small>
-                    </div>
-                </div>
-                <WidgetStyles />
-            </>
-        );
-    }
-
-    /* ---------- INCOMING CALL: poora naya UI ---------- */
+    // An incoming call can never be minimised.
     if (isIncoming) {
         return (
             <>
-                <div className="cw-incoming-backdrop" />
-                <div className="cw-incoming" role="alertdialog" aria-label="Incoming call">
-                    <div className="cw-incoming-label">
-                        <span className="cw-live-dot" /> Incoming call
-                    </div>
-
-                    <div className="cw-avatar-wrap">
-                        <span className="cw-pulse cw-pulse-1" />
-                        <span className="cw-pulse cw-pulse-2" />
-                        <span className="cw-pulse cw-pulse-3" />
-                        <div className="cw-avatar">
-                            {initials ? <span>{initials}</span> : <i className="bi bi-person-fill"></i>}
-                        </div>
-                    </div>
-
-                    <h4 className="cw-name text-truncate">{displayName}</h4>
-                    {displayPhone && <div className="cw-phone">{displayPhone}</div>}
-
-                    <div className="cw-incoming-actions">
-                        <div className="cw-action">
-                            <button className="cw-btn cw-btn-decline" onClick={declineCall} aria-label="Decline">
-                                <i className="bi bi-telephone-x-fill"></i>
-                            </button>
-                            <span>Decline</span>
-                        </div>
-                        <div className="cw-action">
-                            <button className="cw-btn cw-btn-accept" onClick={answerCall} aria-label="Accept">
-                                <i className="bi bi-telephone-fill"></i>
-                            </button>
-                            <span>Accept</span>
-                        </div>
-                    </div>
-
-                    <div className="cw-hint">If you decline, the caller is sent to voicemail</div>
-                </div>
+                <IncomingDialog caller={caller} onAccept={answerCall} onDecline={declineCall} />
                 <WidgetStyles />
             </>
         );
     }
 
-    /* ---------- OUTBOUND / ACTIVE / ENDED card ---------- */
-    const vmBusy = callState.vmStatus === 'sending';
-    const vmSent = callState.vmStatus === 'sent';
-    const vmError = callState.vmStatus === 'error';
+    if (!showCallWidget) {
+        return (
+            <>
+                <MinimizedPill
+                    accent={accent}
+                    isActive={isActive}
+                    displayName={caller.displayName}
+                    statusText={pillStatus}
+                    onOpen={() => setShowCallWidget(true)}
+                />
+                <WidgetStyles />
+            </>
+        );
+    }
 
     return (
         <>
-            <div className="cw-card">
-                {/* Header */}
-                <div className="d-flex justify-content-between align-items-center mb-2">
-                    <span className="cw-chip" style={{ backgroundColor: `${accent}26`, color: accent }}>
-                        {!isActive && !isEnded && <span className="spinner-grow spinner-grow-sm" role="status" style={{ width: 8, height: 8 }} />}
-                        {isActive && <span className="cw-live-dot" style={{ background: accent }} />}
-                        {isEnded && <i className="bi bi-telephone-x-fill"></i>}
-                        {isActive ? `Connected · ${formatDuration(elapsedSeconds)}` : statusLabel()}
-                    </span>
-
-                    {isEnded ? (
-                        <button className="cw-icon-btn" onClick={dismissEnded} title="Close">
-                            <i className="bi bi-x-lg"></i>
-                        </button>
-                    ) : (
-                        <button className="cw-icon-btn" onClick={() => setShowCallWidget(false)} title="Minimize">
-                            <i className="bi bi-dash-lg fs-5"></i>
-                        </button>
-                    )}
-                </div>
-
-                {/* Profile */}
-                <div className="text-center my-3">
-                    <div className="cw-avatar cw-avatar-sm mx-auto mb-3" style={{ background: isEnded ? '#475569' : isActive ? '#059669' : '#334155' }}>
-                        {isEnded ? <i className="bi bi-telephone-x-fill"></i> : initials ? <span>{initials}</span> : <i className="bi bi-person-fill"></i>}
-                    </div>
-                    <h5 className="fw-bold mb-1 text-white text-truncate">{displayName}</h5>
-                    {displayPhone && <p className="mb-0 small font-monospace" style={{ color: '#94a3b8' }}>{displayPhone}</p>}
-                </div>
-
-                {/* Subtitle */}
-                <div className="text-center mb-3" style={{ minHeight: 22 }}>
-                    {isActive && !vmBusy && !vmSent && <p className="small fw-semibold mb-0" style={{ color: '#34d399' }}>Call in progress</p>}
-                    {isRinging && <p className="small fw-semibold mb-0" style={{ color: '#22d3ee' }}>Ringing client device…</p>}
-                    {isCalling && <p className="small mb-0" style={{ color: '#94a3b8' }}>Connecting to server…</p>}
-                    {isEnded && !vmBusy && !vmSent && !vmError && (
-                        <p className="small mb-0" style={{ color: '#fca5a5' }}>
-                            {callState.endReason || 'Call ended'} — you can leave a voicemail
-                        </p>
-                    )}
-                    {vmBusy && (
-                        <p className="small mb-0" style={{ color: '#fcd34d' }}>
-                            Waiting for the beep, then playing your message…
-                            {isActive && (
-                                <button className="btn btn-link btn-sm p-0 ms-2 align-baseline" style={{ color: '#fff' }} onClick={cancelVoicemailDrop}>
-                                    Cancel (I will speak myself)
-                                </button>
-                            )}
-                        </p>
-                    )}
-                    {vmSent && <p className="small mb-0" style={{ color: '#34d399' }}><i className="bi bi-check-circle-fill me-1"></i>{isEnded ? "Voicemail message played to the client's voicemail" : 'Playing your message to the client voicemail…'}</p>}
-                    {vmError && <p className="small mb-0" style={{ color: '#fca5a5' }}>Voicemail could not be started, please try again</p>}
-                </div>
-
-                {/* Custom voicemail message editor */}
-                {(((isActive && isOutbound && callState.answered) || isEnded) && !vmSent) && (
-                    <div className="mb-2">
-                        <button
-                            type="button"
-                            className="btn btn-link btn-sm p-0"
-                            style={{ color: '#93c5fd', textDecoration: 'none' }}
-                            onClick={() => setShowVmEditor(v => !v)}
-                        >
-                            <i className={`bi bi-pencil-square me-1`}></i>
-                            {showVmEditor ? 'Hide voicemail message' : 'Edit voicemail message'}
-                        </button>
-                        {showVmEditor && (
-                            <div className="mt-2">
-                                <textarea
-                                    value={vmText}
-                                    onChange={(e) => updateVmText(e.target.value)}
-                                    maxLength={500}
-                                    rows={4}
-                                    placeholder="Type the message the client will hear in their voicemail"
-                                    style={{ width: '100%', borderRadius: 10, padding: 8, fontSize: 13, background: 'rgba(255,255,255,.08)', color: '#fff', border: '1px solid rgba(255,255,255,.25)', resize: 'none' }}
-                                />
-                                <div className="d-flex justify-content-between small" style={{ color: 'rgba(255,255,255,.6)' }}>
-                                    <span>{vmText.length}/500</span>
-                                    <button type="button" className="btn btn-link btn-sm p-0" style={{ color: '#93c5fd', textDecoration: 'none' }} onClick={() => updateVmText(DEFAULT_VM_TEXT)}>
-                                        Reset to default
-                                    </button>
-                                </div>
-                            </div>
-                        )}
-                    </div>
-                )}
-
-                {/* Controls */}
-                {isEnded ? (
-                    <div className="d-flex flex-column gap-2">
-                        <button
-                            className="btn btn-info fw-semibold d-flex align-items-center justify-content-center gap-2"
-                            style={{ borderRadius: 12 }}
-                            onClick={() => dropVoicemail(vmTextToSend())}
-                            disabled={vmBusy || vmSent}
-                        >
-                            {vmBusy ? <span className="spinner-border spinner-border-sm" /> : <i className="bi bi-voicemail"></i>}
-                            Leave Voicemail
-                        </button>
-                        <button
-                            className="btn btn-outline-light fw-semibold d-flex align-items-center justify-content-center gap-2"
-                            style={{ borderRadius: 12 }}
-                            onClick={redial}
-                            disabled={vmBusy}
-                        >
-                            <i className="bi bi-telephone-outbound-fill"></i> Call Again
-                        </button>
-                        <button
-                            className="btn btn-link text-white-50 small"
-                            onClick={dismissEnded}
-                            disabled={vmBusy}
-                        >
-                            Close
-                        </button>
-                    </div>
-                ) : (
-                    <div className="d-flex justify-content-center gap-3 align-items-center">
-                        {isActive && (
-                            <div className="cw-action">
-                                <button
-                                    className={`cw-btn cw-btn-sm ${callState.isMuted ? 'cw-btn-warn' : 'cw-btn-ghost'}`}
-                                    onClick={toggleMute}
-                                >
-                                    <i className={`bi bi-mic-${callState.isMuted ? 'mute-' : ''}fill`}></i>
-                                </button>
-                                <span>{callState.isMuted ? 'Unmute' : 'Mute'}</span>
-                            </div>
-                        )}
-
-                        {/* Voicemail sirf OUTBOUND + sach much connected call par (incoming call par kabhi nahi) */}
-                        {isActive && isOutbound && callState.answered && (
-                            <div className="cw-action">
-                                <button
-                                    className="cw-btn cw-btn-sm cw-btn-info"
-                                    onClick={onLiveVoicemailClick}
-                                    disabled={vmBusy || vmSent}
-                                    style={vmConfirm ? { backgroundColor: '#f59e0b', borderColor: '#f59e0b', color: '#111827', boxShadow: '0 0 0 4px rgba(245,158,11,.35)' } : undefined}
-                                    title="Play voicemail message. Tap right after you hear the beep of the client's voicemail."
-                                >
-                                    {vmBusy ? <span className="spinner-border spinner-border-sm" /> : <i className="bi bi-voicemail"></i>}
-                                </button>
-                                <span style={vmConfirm ? { color: '#fcd34d', fontWeight: 700 } : undefined}>{vmConfirm ? 'Tap again to confirm' : 'Voicemail'}</span>
-                            </div>
-                        )}
-
-                        <div className="cw-action">
-                            <button className="cw-btn cw-btn-decline" onClick={endCall} aria-label="End call">
-                                <i className="bi bi-telephone-x-fill"></i>
-                            </button>
-                            <span>{isActive ? 'End' : 'Cancel'}</span>
-                        </div>
-                    </div>
-                )}
-            </div>
+            <CallCard
+                callState={callState}
+                caller={caller}
+                accent={accent}
+                elapsedSeconds={elapsedSeconds}
+                actions={{
+                    endCall,
+                    toggleMute,
+                    dropVoicemail,
+                    cancelVoicemailDrop,
+                    dismissEnded,
+                    redial,
+                    minimize: () => setShowCallWidget(false),
+                }}
+            />
             <WidgetStyles />
         </>
     );
 };
 
-/* ---------- styles ---------- */
+/* ------------------------------------------------------------------ */
+/* Styles                                                              */
+/* ------------------------------------------------------------------ */
+
 const WidgetStyles = () => (
     <style>{`
+        /* ===== Minimised pill ===== */
         .cw-pill {
             position: fixed; bottom: 30px; right: 30px; z-index: 9999;
+            max-width: calc(100vw - 24px);
             border-radius: 50px; padding: 12px 24px; cursor: pointer;
             box-shadow: 0 10px 25px rgba(0,0,0,.3); transition: all .3s ease;
         }
+        .cw-pill-name {
+            font-size: .85rem; font-weight: 700; line-height: 1.1;
+            max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        }
 
-        /* ===== Incoming ===== */
+        /* ===== Incoming dialog ===== */
         .cw-incoming-backdrop {
             position: fixed; inset: 0; z-index: 9998;
             background: rgba(15, 23, 42, .45); backdrop-filter: blur(2px);
@@ -416,6 +579,7 @@ const WidgetStyles = () => (
             position: fixed; z-index: 9999; top: 50%; left: 50%;
             transform: translate(-50%, -50%);
             width: min(360px, calc(100vw - 32px));
+            max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); overflow-y: auto;
             padding: 28px 24px 20px; text-align: center; color: #fff;
             background: linear-gradient(160deg, #0f172a 0%, #1e293b 60%, #172554 100%);
             border: 1px solid rgba(255,255,255,.08); border-radius: 28px;
@@ -455,14 +619,12 @@ const WidgetStyles = () => (
         .cw-avatar-sm i { font-size: 2rem; }
         .cw-name { font-weight: 700; margin: 0 0 4px; font-size: 1.35rem; }
         .cw-phone { color: #94a3b8; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9rem; }
-        .cw-incoming-actions {
-            display: flex; justify-content: center; gap: 56px; margin: 30px 0 14px;
-        }
+        .cw-incoming-actions { display: flex; justify-content: center; gap: 56px; margin: 30px 0 14px; }
         .cw-hint { font-size: .7rem; color: #64748b; }
 
         /* ===== Shared buttons ===== */
         .cw-action { display: flex; flex-direction: column; align-items: center; gap: 6px; }
-        .cw-action span { font-size: .7rem; color: #94a3b8; font-weight: 600; }
+        .cw-action span { font-size: .7rem; color: #94a3b8; font-weight: 600; text-align: center; }
         .cw-btn {
             width: 64px; height: 64px; border-radius: 50%; border: 0; color: #fff; font-size: 1.5rem;
             display: flex; align-items: center; justify-content: center; cursor: pointer;
@@ -477,11 +639,18 @@ const WidgetStyles = () => (
         .cw-btn-ghost { background: transparent; border: 1px solid rgba(255,255,255,.35); }
         .cw-btn-warn { background: #fbbf24; color: #1e293b; }
         .cw-btn-info { background: transparent; border: 1px solid #22d3ee; color: #22d3ee; }
+        .cw-btn-armed {
+            background: #f59e0b; border-color: #f59e0b; color: #111827;
+            box-shadow: 0 0 0 4px rgba(245,158,11,.35);
+        }
+        .cw-armed-label { color: #fcd34d !important; font-weight: 700 !important; }
 
-        /* ===== Outbound / Active card ===== */
+        /* ===== Outbound / active / ended card ===== */
         .cw-card {
             position: fixed; bottom: 30px; right: 30px; z-index: 9999;
-            width: 340px; max-width: calc(100vw - 24px); padding: 20px; color: #fff;
+            width: 340px; max-width: calc(100vw - 24px);
+            max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); overflow-y: auto;
+            padding: 20px; color: #fff;
             background: linear-gradient(160deg, #0f172a, #1e293b);
             border: 1px solid rgba(255,255,255,.08); border-radius: 24px;
             box-shadow: 0 20px 40px rgba(0,0,0,.4);
@@ -491,10 +660,29 @@ const WidgetStyles = () => (
             display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px;
             border-radius: 999px; font-size: .75rem; font-weight: 700;
         }
-        .cw-icon-btn {
-            background: transparent; border: 0; color: #94a3b8; padding: 2px 6px; cursor: pointer;
-        }
+        .cw-icon-btn { background: transparent; border: 0; color: #94a3b8; padding: 2px 6px; cursor: pointer; }
         .cw-icon-btn:hover { color: #fff; }
+        .cw-profile { margin: 1rem 0; }
+        .cw-subtitle { min-height: 22px; }
+        .cw-controls { display: flex; justify-content: center; align-items: flex-start; flex-wrap: wrap; gap: 16px 20px; }
+
+        /* ===== Voicemail editor ===== */
+        .cw-vm-editor { margin-bottom: .75rem; }
+        .cw-link {
+            background: transparent; border: 0; padding: 0; cursor: pointer;
+            color: #93c5fd; font-size: .8rem; text-decoration: none;
+        }
+        .cw-link:hover { color: #bfdbfe; text-decoration: underline; }
+        .cw-textarea {
+            width: 100%; border-radius: 10px; padding: 8px 10px; font-size: 13px; line-height: 1.4;
+            background: rgba(255,255,255,.08); color: #fff; border: 1px solid rgba(255,255,255,.25);
+            resize: none; outline: none;
+        }
+        .cw-textarea:focus { border-color: #38bdf8; box-shadow: 0 0 0 3px rgba(56,189,248,.25); }
+        .cw-editor-footer {
+            display: flex; justify-content: space-between; align-items: center;
+            margin-top: 4px; font-size: .75rem; color: rgba(255,255,255,.6);
+        }
 
         /* ===== Animations ===== */
         @keyframes cw-ripple { 0% { transform: scale(.75); opacity: .9; } 100% { transform: scale(1.55); opacity: 0; } }
@@ -505,9 +693,35 @@ const WidgetStyles = () => (
         @keyframes cw-pop { from { opacity: 0; transform: translate(-50%, -46%) scale(.92); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
         @keyframes cw-slide { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
 
+        /* ===== Phones: bottom sheet ===== */
         @media (max-width: 575.98px) {
-            .cw-card { right: 12px; bottom: 12px; }
-            .cw-pill { right: 12px; bottom: 12px; }
+            .cw-card {
+                left: 0; right: 0; bottom: 0; width: 100%; max-width: none;
+                border-radius: 24px 24px 0 0;
+                padding: 18px 18px calc(18px + env(safe-area-inset-bottom));
+            }
+            .cw-pill { right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); padding: 10px 18px; }
+            .cw-incoming { padding: 24px 18px 16px; border-radius: 24px; }
+            .cw-incoming-actions { gap: 44px; }
+        }
+
+        /* ===== Short screens (landscape phones, small laptops) ===== */
+        @media (max-height: 640px) {
+            .cw-avatar-wrap { width: 92px; height: 92px; margin: 14px auto 10px; }
+            .cw-incoming .cw-avatar { width: 68px; height: 68px; font-size: 1.5rem; }
+            .cw-incoming .cw-avatar i { font-size: 2rem; }
+            .cw-incoming-actions { margin: 16px 0 10px; }
+            .cw-avatar-sm { width: 56px; height: 56px; }
+            .cw-avatar-sm i { font-size: 1.5rem; }
+            .cw-profile { margin: .5rem 0; }
+            .cw-profile .cw-avatar-sm { margin-bottom: .5rem !important; }
+        }
+
+        /* ===== Reduced motion ===== */
+        @media (prefers-reduced-motion: reduce) {
+            .cw-pulse, .cw-avatar, .cw-btn-accept, .cw-live-dot, .cw-card, .cw-incoming, .cw-incoming-backdrop {
+                animation: none !important;
+            }
         }
     `}</style>
 );
