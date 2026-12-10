@@ -331,6 +331,7 @@ const GlobalCallWidget = () => {
                                     className="cw-btn cw-btn-sm cw-btn-info"
                                     onClick={onLiveVoicemailClick}
                                     disabled={vmBusy || vmSent}
+                                    style={vmConfirm ? { backgroundColor: '#f59e0b', borderColor: '#f59e0b', color: '#111827', boxShadow: '0 0 0 4px rgba(245,158,11,.35)' } : undefined}
                                     title="Play voicemail message. Tap right after you hear the beep of the client's voicemail."
                                 >
                                     {vmBusy ? <span className="spinner-border spinner-border-sm" /> : <i className="bi bi-voicemail"></i>}

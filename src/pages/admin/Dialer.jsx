@@ -161,7 +161,7 @@ const LogRowSkeleton = () => (
         </div>
         <div className="text-end">
             <div className="skeleton-box mb-2" style={{ width: '52px', height: '10px', marginLeft: 'auto' }} />
-            <div className="skeleton-box" style={{ width: '30px', height: '10px', marginLeft: 'auto' }} />
+            {/*<div className="skeleton-box" style={{ width: '30px', height: '10px', marginLeft: 'auto' }} />*/}
         </div>
     </div>
 );
