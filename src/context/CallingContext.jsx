@@ -192,6 +192,7 @@ export const CallProvider = ({ children }) => {
         const name = clientNameRef.current || null;
 
         const wasVmDrop = vmDropRef.current;
+        console.log(`[Call Cleanup] vmDrop=${wasVmDrop} reason=${reason}`);
         vmDropRef.current = false;
         if (vmEndTimerRef.current) { clearTimeout(vmEndTimerRef.current); vmEndTimerRef.current = null; }
 
@@ -226,7 +227,7 @@ export const CallProvider = ({ children }) => {
                     endReason: 'Voicemail left',
                     vmStatus: 'sent',
                 });
-                endedTimeoutRef.current = setTimeout(() => dismissEnded(), 8000);
+                endedTimeoutRef.current = setTimeout(() => dismissEnded(), ENDED_PANEL_TIMEOUT_MS); // user khud Close karega (ya 60s)
             } else if (showEndedPanel) {
                 clearEndedTimer();
                 setShowCallWidget(true);

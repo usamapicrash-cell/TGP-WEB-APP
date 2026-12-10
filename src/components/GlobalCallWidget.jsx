@@ -255,7 +255,7 @@ const GlobalCallWidget = () => {
                         </p>
                     )}
                     {vmBusy && <p className="small mb-0" style={{ color: '#fcd34d' }}>Placing voicemail call…</p>}
-                    {vmSent && <p className="small mb-0" style={{ color: '#34d399' }}><i className="bi bi-check-circle-fill me-1"></i>Voicemail message played to the client's voicemail</p>}
+                    {vmSent && <p className="small mb-0" style={{ color: '#34d399' }}><i className="bi bi-check-circle-fill me-1"></i>{isEnded ? "Voicemail message played to the client's voicemail" : 'Playing your message to the client voicemail…'}</p>}
                     {vmError && <p className="small mb-0" style={{ color: '#fca5a5' }}>Voicemail could not be started, please try again</p>}
                 </div>
 
@@ -278,6 +278,13 @@ const GlobalCallWidget = () => {
                             disabled={vmBusy}
                         >
                             <i className="bi bi-telephone-outbound-fill"></i> Call Again
+                        </button>
+                        <button
+                            className="btn btn-link text-white-50 small"
+                            onClick={dismissEnded}
+                            disabled={vmBusy}
+                        >
+                            Close
                         </button>
                     </div>
                 ) : (
