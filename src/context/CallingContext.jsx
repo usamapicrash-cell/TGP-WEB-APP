@@ -48,6 +48,7 @@ export const CallProvider = ({ children }) => {
     const remoteAudioRef = useRef(null);
     const isMountedRef = useRef(true);
     const isOutboundCallActiveRef = useRef(false);
+    const vmInFlightRef = useRef(false);
     const vmDropRef = useRef(false);        // live voicemail drop chal raha hai (call transfer hoke khatam hogi)
     const vmEndTimerRef = useRef(null);
     const vmArmIdRef = useRef(null);        // armed voicemail drop (beep ka intezar) ki id
@@ -641,11 +642,12 @@ export const CallProvider = ({ children }) => {
      *  - status 'ended'             : client ne cut kar diya tha -> naya call bana kar message play (best effort)
      */
     const dropVoicemail = async (customMessage = null) => {
-        console.trace('[dropVoicemail] called'); // agar button dabaye bagair chale to console me caller dikhega
+        if (vmInFlightRef.current) return; // double-click / double-call guard
         const status = callStatusRef.current;
         if (callDirectionRef.current !== 'outbound') return;
         if (status !== 'active' && status !== 'ended') return;
 
+        vmInFlightRef.current = true;
         setCallState(prev => ({ ...prev, vmStatus: 'sending' }));
 
         try {
@@ -694,6 +696,8 @@ export const CallProvider = ({ children }) => {
             }
             console.error('Voicemail drop failed:', err);
             setCallState(prev => ({ ...prev, vmStatus: 'error' }));
+        } finally {
+            vmInFlightRef.current = false;
         }
     };
 

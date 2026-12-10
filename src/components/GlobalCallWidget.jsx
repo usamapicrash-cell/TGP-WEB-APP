@@ -56,6 +56,16 @@ const GlobalCallWidget = () => {
     const [elapsedSeconds, setElapsedSeconds] = useState(0);
     const [vmConfirm, setVmConfirm] = useState(false); // live voicemail ke liye do-step confirm (galti se click na ho)
     const vmConfirmTimer = useRef(null);
+    const DEFAULT_VM_TEXT = 'Hello, this is a message from The Glass People. We tried reaching you regarding your inquiry. Please call us back at your earliest convenience. Thank you.';
+    const [showVmEditor, setShowVmEditor] = useState(false);
+    const [vmText, setVmText] = useState(() => {
+        try { return localStorage.getItem('tgp_vm_text') || DEFAULT_VM_TEXT; } catch (e) { return DEFAULT_VM_TEXT; }
+    });
+    const updateVmText = (v) => {
+        setVmText(v);
+        try { localStorage.setItem('tgp_vm_text', v); } catch (e) { /* ignore */ }
+    };
+    const vmTextToSend = () => (vmText && vmText.trim() ? vmText.trim() : null);
     const onLiveVoicemailClick = () => {
         if (!vmConfirm) {
             setVmConfirm(true);
@@ -65,7 +75,7 @@ const GlobalCallWidget = () => {
         }
         clearTimeout(vmConfirmTimer.current);
         setVmConfirm(false);
-        dropVoicemail();
+        dropVoicemail(vmTextToSend());
     };
     const timerRef = useRef(null);
 
@@ -282,13 +292,46 @@ const GlobalCallWidget = () => {
                     {vmError && <p className="small mb-0" style={{ color: '#fca5a5' }}>Voicemail could not be started, please try again</p>}
                 </div>
 
+                {/* Custom voicemail message editor */}
+                {(((isActive && isOutbound && callState.answered) || isEnded) && !vmSent) && (
+                    <div className="mb-2">
+                        <button
+                            type="button"
+                            className="btn btn-link btn-sm p-0"
+                            style={{ color: '#93c5fd', textDecoration: 'none' }}
+                            onClick={() => setShowVmEditor(v => !v)}
+                        >
+                            <i className={`bi bi-pencil-square me-1`}></i>
+                            {showVmEditor ? 'Hide voicemail message' : 'Edit voicemail message'}
+                        </button>
+                        {showVmEditor && (
+                            <div className="mt-2">
+                                <textarea
+                                    value={vmText}
+                                    onChange={(e) => updateVmText(e.target.value)}
+                                    maxLength={500}
+                                    rows={4}
+                                    placeholder="Type the message the client will hear in their voicemail"
+                                    style={{ width: '100%', borderRadius: 10, padding: 8, fontSize: 13, background: 'rgba(255,255,255,.08)', color: '#fff', border: '1px solid rgba(255,255,255,.25)', resize: 'none' }}
+                                />
+                                <div className="d-flex justify-content-between small" style={{ color: 'rgba(255,255,255,.6)' }}>
+                                    <span>{vmText.length}/500</span>
+                                    <button type="button" className="btn btn-link btn-sm p-0" style={{ color: '#93c5fd', textDecoration: 'none' }} onClick={() => updateVmText(DEFAULT_VM_TEXT)}>
+                                        Reset to default
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                )}
+
                 {/* Controls */}
                 {isEnded ? (
                     <div className="d-flex flex-column gap-2">
                         <button
                             className="btn btn-info fw-semibold d-flex align-items-center justify-content-center gap-2"
                             style={{ borderRadius: 12 }}
-                            onClick={() => dropVoicemail()}
+                            onClick={() => dropVoicemail(vmTextToSend())}
                             disabled={vmBusy || vmSent}
                         >
                             {vmBusy ? <span className="spinner-border spinner-border-sm" /> : <i className="bi bi-voicemail"></i>}
